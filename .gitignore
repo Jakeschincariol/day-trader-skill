@@ -1,0 +1,14 @@
+﻿# Python cache
+__pycache__/
+*.py[cod]
+
+# Downloaded NSE/BSE market data
+india_market/*_bhavcopy_*.csv
+india_market/*_bhavcopy_*.zip
+india_market/*_bhavcopy_raw.csv
+
+# Generated watchlists and reports
+india_market/*_daily_watchlist.json
+india_market/combined_india_report_*.json
+india_market/combined_india_report_*.md
+india_market/full_test_log.txt
