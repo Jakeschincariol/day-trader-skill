@@ -1539,3 +1539,35 @@ class ReviewFixes(unittest.TestCase):
     def test_symbols_are_checked_at_the_api(self):
         self.assertTrue(srv.re.match(r"^[A-Z0-9.\-^=]{1,15}$", "BRK-B"))
         self.assertFalse(srv.re.match(r"^[A-Z0-9.\-^=]{1,15}$", "../../ETC"))
+
+
+class MarketMoodWords(unittest.TestCase):
+    """The market light speaks plain words: no 'weak', no '50-day average'."""
+
+    def mood(self, spy, vix):
+        old = srv.get_bars
+        srv.get_bars = lambda sym: {"bars": [{"c": c} for c in (vix if sym == "^VIX" else spy)]}
+        srv.purge(lambda k: k[0] == "regime")
+        try:
+            return srv.market_regime()
+        finally:
+            srv.get_bars = old
+            srv.purge(lambda k: k[0] == "regime")
+
+    def test_falling_market(self):
+        r = self.mood([200 - i * 0.4 for i in range(250)], [24.0] * 30)
+        self.assertEqual(r["level"], "red")
+        self.assertEqual(r["word"], "going down")
+        self.assertIn("going down", r["label"])
+        texts = " ".join(n["text"] for n in r["notes"])
+        self.assertIn("below its average of the last 2 months", texts)
+        self.assertIn("below its average of the last 10 months", texts)
+        self.assertIn("investors are nervous", texts)
+        self.assertNotIn("weak", (r["label"] + texts).lower())
+        self.assertNotIn("-day", texts)
+
+    def test_rising_calm_market(self):
+        r = self.mood([100 + i * 0.4 for i in range(250)], [14.0] * 30)
+        self.assertEqual((r["level"], r["word"]), ("green", "going up"))
+        self.assertTrue(all(n["ok"] for n in r["notes"]))
+        self.assertIn("investors are calm", r["notes"][-1]["text"])

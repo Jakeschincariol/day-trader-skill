@@ -116,7 +116,7 @@
     const u = await getUniverse();
     const rows = await api("/api/quotes?symbols=" + encodeURIComponent(u.indices.join(",")));
     const names = { "^VIX": "VIX", "BTC-USD": "Bitcoin", "EURUSD=X": "EUR/USD", SPY: "S&P 500 (SPY)", QQQ: "Nasdaq 100 (QQQ)", DIA: "Dow (DIA)", IWM: "Russell 2000 (IWM)", GLD: "Gold (GLD)" };
-    $("#strip").innerHTML = `<a class="chip mood-chip" href="#/" id="moodChip" title="Market mood"></a>` + rows.filter((r) => !r.error).map((r) =>
+    $("#strip").innerHTML = `<a class="chip mood-chip" href="#/" id="moodChip" title="How the stock markets are doing (details on Home)"></a>` + rows.filter((r) => !r.error).map((r) =>
       `<a class="chip" href="#/stock/${encodeURIComponent(r.symbol)}"><span class="s">${esc(names[r.symbol] || r.symbol)}</span>` +
       `<span class="num">${fmt(r.price, dp(r.price))}</span><span class="num ${cls(r.changePct)}">${pct(r.changePct)}</span></a>`).join("");
     if (window.Trade) window.Trade.regime($("#moodChip"), true);
@@ -202,7 +202,7 @@
     rsi: { key: "rsi", label: "RSI", r: true, sm: true, val: (r) => r.rsi, html: (r) => fmt(r.rsi, 0) },
     score: { key: "score", label: "Score", val: (r) => r.score, html: (r) => meter(r.score) },
     rating: { key: "rating", label: "Rating", val: (r) => r.score, html: (r) => ratingBadge(r.rating) },
-    entry: { key: "entryStatus", label: "Entry", val: (r) => ({ "Buy now: breakout": 6, "Buy zone: pullback": 5, Watch: 4, "Watch: market weak": 3, "Wait: earnings": 3, "Wait: extended": 2, "No setup": 1, Avoid: 0 }[r.entryStatus] ?? 1), html: (r) => entryBadge(r.entryStatus) + (r.earnings && r.earnings.days <= 14 ? ` <span class="tag earn" title="Earnings ${esc(r.earnings.date)}">E ${r.earnings.days}d</span>` : "") },
+    entry: { key: "entryStatus", label: "Entry", val: (r) => ({ "Buy now: breakout": 6, "Buy zone: pullback": 5, Watch: 4, "Watch: market going down": 3, "Wait: earnings": 3, "Wait: extended": 2, "No setup": 1, Avoid: 0 }[r.entryStatus] ?? 1), html: (r) => entryBadge(r.entryStatus) + (r.earnings && r.earnings.days <= 14 ? ` <span class="tag earn" title="Earnings ${esc(r.earnings.date)}">E ${r.earnings.days}d</span>` : "") },
     sector: { key: "sector", label: "Sector", sm: true, val: (r) => r.sector, html: (r) => `<span class="muted">${esc(r.sector || "")}</span>` },
   };
 

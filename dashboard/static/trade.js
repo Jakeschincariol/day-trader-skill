@@ -91,8 +91,8 @@
       if (acct.free != null && cost > acct.free) warn.push(`Costs ${td.money(cost, acct.ccy)}, more than your free cash ${td.money(acct.free, acct.ccy)}.`);
       if (100 * cost / acct.total > acct.maxPosPct) warn.push(`This would be ${(100 * cost / acct.total).toFixed(0)}% of your account (your limit: ${acct.maxPosPct}%).`);
       if (a.earnings && a.earnings.days <= 14) warn.push(`Earnings in ${a.earnings.days} day${a.earnings.days === 1 ? "" : "s"} (${a.earnings.date}): the price can gap straight through your stop.`);
-      if (a.regime && a.regime.level === "red") warn.push("Market is weak (red light): most new buys fail in this tape.");
-      if (a.regime && a.regime.level === "amber") warn.push("Market is mixed (amber light): size already halved.");
+      if (a.regime && a.regime.level === "red") warn.push("Markets are going down (red light): most new buys fail in a market like this.");
+      if (a.regime && a.regime.level === "amber") warn.push("Markets are mixed (amber light): the size is already halved.");
       if (lim > a.price * 1.01) warn.push(`Your limit is above the current price ${f(a.price)}: it may fill immediately at market.`);
       if (stop >= lim) warn.push("The stop must be below the buy price.");
       const tk = a._t212 || t212Ticker(a.symbol);
@@ -238,15 +238,16 @@
     try {
       const r = await td.api("/api/regime");
       const icon = { green: "circle-check", amber: "triangle-alert", red: "octagon-alert" }[r.level] || "circle-help";
-      if (td.isLT && td.isLT()) r.label = { green: "Market healthy: keep your monthly plan",
-        amber: "Market mixed: nothing to change for long-term investing, keep your monthly plan",
-        red: "Market weak: keep your monthly plan, but buy in parts: dips can go further than usual" }[r.level] || r.label;
+      if (td.isLT && td.isLT()) r.label = { green: "Markets are going up. Keep your monthly plan.",
+        amber: "Markets are mixed: some signs are good, some bad. Nothing to change: keep your monthly plan.",
+        red: "Markets are going down. Keep your monthly plan, but buy in 2 or 3 parts: prices can fall further first." }[r.level] || r.label;
       const okN = r.notes.filter((n) => n.ok).length;
+      const word = r.word || { green: "going up", amber: "mixed", red: "going down" }[r.level] || "–";
       el.innerHTML = compact
-        ? `<span class="mood-dot ${r.level}"></span><span class="s">Market</span><b>${r.level === "unknown" ? "–" : r.level}</b>`
+        ? `<span class="mood-dot ${r.level}"></span><span class="s">Markets</span><b>${td.esc(word)}</b>`
         : `<div class="mood ${r.level}"><i data-lucide="${icon}"></i><div><b>${td.esc(r.label)}</b>
             <div class="mood-notes">${r.notes.map((n) => `<span class="${n.ok ? "up" : "down"}">${n.ok ? "✓" : "✕"} ${td.esc(n.text)}</span>`).join("")}</div></div>
-            <span class="mood-score num" title="Healthy checks">${r.notes.length ? okN + "/" + r.notes.length : "–"}</span></div>`;
+            <span class="mood-score">${r.notes.length ? `<b class="num">${okN} of ${r.notes.length}</b><small>good signs</small>` : "–"}</span></div>`;
       return r;
     } catch (e) { el.innerHTML = ""; return null; }
   }

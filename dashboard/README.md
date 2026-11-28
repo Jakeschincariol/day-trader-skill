@@ -270,7 +270,7 @@ The API works for Trading 212 **Invest** and **Stocks ISA** accounts (not CFD).
 | Tool | Where | What it does |
 | --- | --- | --- |
 | **Order ticket** | Stock page, Strong Buys cards | Shares sized to your risk % in your account currency (FX and pence converted), capped at your max position size and halved on an amber market. Shows cost, max loss, both targets, warnings (free cash, earnings, weak market, limit above price) and the exact steps for Trading 212. Copy it in one tap. Never sent anywhere |
-| **Market mood** | Dashboard, header chip | Green / amber / red from the S&P 500 and Nasdaq 100 vs their 50/200-day averages and the VIX. Red puts new "Buy" verdicts on hold; amber halves suggested size |
+| **Market mood** | Home, header chip | "Markets going up" (green), "mixed" (amber) or "going down" (red), from 5 signs: the S&P 500 and the Nasdaq 100 against their average of the last 2 months and of the last 10 months (50 and 200 trading days), and the fear gauge (VIX). Shown as "3 of 5 good signs". Long-term mode: keep your monthly plan; when red, buy in 2 or 3 parts. Swing mode: red puts new "Buy" signals on hold; amber halves the suggested size |
 | **Earnings warning** | Every signal, position and ticket | Next report date (Nasdaq.com, US stocks). Within 7 days a buy becomes "Wait: earnings" |
 | **Signal backtest** | Stock page | Replays the same buy rules over 5 years on that stock: % that hit 2R, win rate, average R per trade, hold time, running total |
 | **Risk check** | Portfolio | Money lost if every stop hits (vs your max open risk), positions with no stop order in Trading 212, largest position, biggest sector, cash |
@@ -310,7 +310,7 @@ Each stock page lists every check it passed and failed, so nothing is hidden.
 | **Buy zone: pullback** | An uptrend pulled back to its 20-day average: buying near support keeps the stop close |
 | **Wait: extended** | Ran too far above the 20-day average or RSI above 72. Suggests a limit price, always below the market |
 | **Wait: earnings** | A buy setup, but earnings are due within 7 days |
-| **Watch: market weak** | A buy setup, but the market light is red |
+| **Watch: market going down** | A buy setup, but the market light is red |
 | **Watch** | Trend fine, price between levels. Shows the pullback and breakout prices to wait for |
 | **Avoid** | Downtrend (below the 50-day, which is below the 200-day) |
 

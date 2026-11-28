@@ -469,30 +469,33 @@ def market_regime():
             a50, a200 = sum(c[-50:]) / 50, sum(c[-200:]) / 200
             ok50, ok200 = c[-1] > a50, c[-1] > a200
             pts += ok50 + ok200
-            notes.append({"ok": ok50, "text": "%s %s its 50-day average" % (name, "above" if ok50 else "below")})
-            notes.append({"ok": ok200, "text": "%s %s its 200-day average" % (name, "above" if ok200 else "below")})
+            # 50 trading days is about 2 months, 200 about 10 months
+            notes.append({"ok": ok50, "text": "%s %s its average of the last 2 months" % (name, "above" if ok50 else "below")})
+            notes.append({"ok": ok200, "text": "%s %s its average of the last 10 months" % (name, "above" if ok200 else "below")})
         vc = [b["c"] for b in get_bars("^VIX")["bars"]]
         vix, vix20 = vc[-1], sum(vc[-20:]) / 20
         if vix < 20:
             pts += 1
-            notes.append({"ok": True, "text": "VIX %.1f: calm market" % vix})
+            notes.append({"ok": True, "text": "Fear gauge (VIX) %.0f: investors are calm" % vix})
         elif vix > 28:
             pts -= 2
-            notes.append({"ok": False, "text": "VIX %.1f: fear is high" % vix})
+            notes.append({"ok": False, "text": "Fear gauge (VIX) %.0f: investors are scared" % vix})
         else:
-            notes.append({"ok": False, "text": "VIX %.1f: nervous market" % vix})
+            notes.append({"ok": False, "text": "Fear gauge (VIX) %.0f: investors are nervous" % vix})
         if vix > 1.25 * vix20:
             pts -= 1
-            notes.append({"ok": False, "text": "VIX jumped %.0f%% above its 20-day average" % (100 * (vix / vix20 - 1))})
+            notes.append({"ok": False, "text": "Fear gauge jumped: %.0f%% above its average of the last month" % (100 * (vix / vix20 - 1))})
         level = "green" if pts >= 4 else "amber" if pts >= 2 else "red"
-        label = {"green": "Market healthy: trade normal size",
-                 "amber": "Market mixed: be selective, consider half size",
-                 "red": "Market weak: protect capital, new buys on hold"}[level]
-        return {"level": level, "label": label, "score": pts, "max": 5, "notes": notes, "vix": r(vix)}
+        # word: the one-word state shown in the header chip; label: a short sentence with what to do (swing trading)
+        word = {"green": "going up", "amber": "mixed", "red": "going down"}[level]
+        label = {"green": "Markets are going up: normal trade size",
+                 "amber": "Markets are mixed: pick only the best setups, at half size",
+                 "red": "Markets are going down: hold off on new buys and protect what you have"}[level]
+        return {"level": level, "word": word, "label": label, "score": pts, "max": 5, "notes": notes, "vix": r(vix)}
     try:
         return cached(("regime",), 300, load)
     except Exception:
-        return {"level": "unknown", "label": "Market data unavailable", "notes": [], "score": None, "max": 5}
+        return {"level": "unknown", "word": "–", "label": "Market data unavailable", "notes": [], "score": None, "max": 5}
 
 
 def analyse(symbol, with_series=False):
@@ -517,8 +520,8 @@ def analyse(symbol, with_series=False):
         why = "Earnings %s (%s). A 2-ATR stop can't protect you from an overnight earnings gap: wait for the report, or size it small. Setup was: %s" % (
             "today" if earn["days"] == 0 else "in %d day%s" % (earn["days"], "s" if earn["days"] > 1 else ""), earn["date"], why)
     if regime and regime["level"] == "red" and status.startswith("Buy"):
-        status = "Watch: market weak"
-        why = "The setup is there, but the overall market is weak (%s). Most stocks fall with the market: wait for it to steady. Setup was: %s" % (
+        status = "Watch: market going down"
+        why = "The setup is there, but markets are going down (%s). Most stocks fall with the market: wait for it to steady. Setup was: %s" % (
             "; ".join(n["text"] for n in regime["notes"] if not n["ok"])[:160], why)
     price, prev = c[i], c[i - 1]
     av = res["atr"]
@@ -3554,7 +3557,7 @@ def _entry_verdict(e):
         notes.append("Results on %s (in %d days): prices often move 5-15%% that day. Consider buying only part before, the rest after." %
                      (e["earnings"]["date"], e["earnings"]["days"]))
     if e.get("marketWeak"):
-        notes.append("The whole market is weak right now: dips can go further than usual.")
+        notes.append("Markets are going down right now: prices can fall further than usual before they recover.")
     if zone == "Accumulate+" and st in ("steadying", "pullback"):
         notes.append("The business also scores well and trades below its usual price: a good candidate for adding over the next weeks.")
     return {"title": v[0], "tone": v[1], "text": v[2], "notes": notes}

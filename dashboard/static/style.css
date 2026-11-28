@@ -381,7 +381,9 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.6); backdrop-filter: blur(2px);
 .mood-dot.green { background: var(--good); box-shadow: 0 0 8px var(--good); }
 .mood-dot.amber { background: var(--warning); box-shadow: 0 0 8px var(--warning); }
 .mood-dot.red { background: var(--bad); box-shadow: 0 0 8px var(--bad); }
-.mood-chip b { text-transform: capitalize; font-weight: 600; }
+.mood-chip b { font-weight: 600; }
+.mood-score { display: flex; flex-direction: column; align-items: flex-end; flex: 0 0 auto; line-height: 1.15; }
+.mood-score small { font-size: 11px; font-weight: 500; color: var(--text-muted); }
 .bt { background: var(--surface-2); border-radius: 12px; padding: 12px; }
 .bt-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 13.5px; }
 .bt-head span { font-size: 12px; }
