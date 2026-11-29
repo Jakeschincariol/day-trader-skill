@@ -1,4 +1,4 @@
-﻿# Python cache
+# Python cache
 __pycache__/
 *.py[cod]
 
@@ -12,3 +12,6 @@ india_market/*_daily_watchlist.json
 india_market/combined_india_report_*.json
 india_market/combined_india_report_*.md
 india_market/full_test_log.txt
+
+# Date-stamped generated watchlists
+india_market/*_daily_watchlist_*.json

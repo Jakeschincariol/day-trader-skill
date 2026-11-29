@@ -1,4 +1,5 @@
 import json
+import argparse
 from pathlib import Path
 from datetime import datetime
 
@@ -6,6 +7,8 @@ BASE = Path(__file__).resolve().parent
 
 def load_json(filename):
     path = BASE / filename
+    if not path.is_file():
+        raise FileNotFoundError(f"Source file not found: {path}")
     with path.open("r", encoding="utf-8-sig") as f:
         return json.load(f)
 
@@ -15,27 +18,34 @@ def normalize_records(data, exchange):
         raise ValueError(f"{exchange}: records must be a list")
 
     output = []
+    required = [
+        "trade_date", "open", "high", "low", "close",
+        "previous_close", "change_pct", "range_pct",
+        "volume", "traded_value"
+    ]
+
     for item in records:
         if not isinstance(item, dict):
             raise ValueError(f"{exchange}: invalid record")
 
         row = dict(item)
-        row["exchange"] = exchange
-
-        required = ["trade_date", "open", "high", "low", "close",
-                    "previous_close", "change_pct", "volume", "traded_value"]
-
         missing = [key for key in required if key not in row]
         if missing:
             raise ValueError(f"{exchange}: missing fields {missing}")
 
+        if row["trade_date"] != data.get("trade_date"):
+            raise ValueError(f"{exchange}: record trade date mismatch")
+
+        row["exchange"] = exchange
         output.append(row)
 
     return output
 
-def main():
-    nse = load_json("nse_daily_watchlist.json")
-    bse = load_json("bse_daily_watchlist.json")
+def main(nse_filename="nse_daily_watchlist.json",
+         bse_filename="bse_daily_watchlist.json"):
+
+    nse = load_json(nse_filename)
+    bse = load_json(bse_filename)
 
     if nse.get("paper_only") is not True or bse.get("paper_only") is not True:
         raise ValueError("Safety check failed: paper_only must be true")
@@ -54,10 +64,7 @@ def main():
         + normalize_records(bse, "BSE")
     )
 
-    records.sort(
-        key=lambda x: float(x["change_pct"]),
-        reverse=True
-    )
+    records.sort(key=lambda x: float(x["change_pct"]), reverse=True)
 
     report = {
         "report_type": "combined_india_eod_watchlist",
@@ -68,16 +75,16 @@ def main():
         "buy_sell_signals": False,
         "live_tradability_verified": False,
         "summary": {
-            "nse_records": len(nse.get("records", [])),
-            "bse_records": len(bse.get("records", [])),
+            "nse_records": len(nse["records"]),
+            "bse_records": len(bse["records"]),
             "combined_records": len(records),
             "nse_total_valid_equities": nse.get("total_valid_equities"),
             "bse_total_mainboard_candidates": bse.get("total_mainboard_candidates"),
-            "bse_classification_counts": bse.get("classification_counts", {}),
+            "bse_classification_counts": bse.get("classification_counts", {})
         },
         "warnings": [
             "This is an end-of-day research report, not a live market feed.",
-            "Watchlists contain only the records supplied by the source scanners.",
+            "Only records supplied by the source scanners are included.",
             "BSE live tradability has not been verified.",
             "No buy or sell signals are generated.",
             "Paper research only; no broker orders are placed."
@@ -88,10 +95,7 @@ def main():
     json_path = BASE / f"combined_india_report_{nse_date}.json"
     md_path = BASE / f"combined_india_report_{nse_date}.md"
 
-    json_path.write_text(
-        json.dumps(report, indent=2),
-        encoding="utf-8"
-    )
+    json_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
     lines = [
         f"# India Combined EOD Report - {nse_date}",
@@ -126,11 +130,15 @@ def main():
 
     print("Combined report created successfully.")
     print("Trade date:", nse_date)
-    print("NSE records:", len(nse.get("records", [])))
-    print("BSE records:", len(bse.get("records", [])))
-    print("Combined records:", len(records))
+    print("NSE records:", report["summary"]["nse_records"])
+    print("BSE records:", report["summary"]["bse_records"])
+    print("Combined records:", report["summary"]["combined_records"])
     print("JSON:", json_path.name)
     print("Markdown:", md_path.name)
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Create combined NSE/BSE EOD report")
+    parser.add_argument("--nse", default="nse_daily_watchlist.json")
+    parser.add_argument("--bse", default="bse_daily_watchlist.json")
+    args = parser.parse_args()
+    main(args.nse, args.bse)
