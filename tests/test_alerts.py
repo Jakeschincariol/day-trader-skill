@@ -44,8 +44,9 @@ def plan_rules():
 
 class Calendar(unittest.TestCase):
     def test_holidays_match_the_published_list(self):
-        self.assertEqual(sorted(alerts.NYSE_HOLIDAYS), NYSE_2026 + NYSE_2027)
-        self.assertEqual(sorted(alerts.NYSE_EARLY_CLOSE), EARLY)
+        in_2026_27 = lambda d: d[:4] in ("2026", "2027")
+        self.assertEqual(sorted(filter(in_2026_27, alerts.NYSE_HOLIDAYS)), NYSE_2026 + NYSE_2027)
+        self.assertEqual(sorted(filter(in_2026_27, alerts.NYSE_EARLY_CLOSE)), EARLY)
         for d in list(alerts.NYSE_HOLIDAYS) + list(alerts.NYSE_EARLY_CLOSE):
             self.assertLess(datetime.date.fromisoformat(d).weekday(), 5, d)
 
@@ -83,7 +84,9 @@ class Calendar(unittest.TestCase):
         self.assertEqual(xmas["next_open"], "2027-12-27 09:30")
         self.assertTrue(alerts.market_status(ny("2027-12-31T10:00"))["open"])
         self.assertEqual(alerts.market_status(ny("2026-10-17T10:00"))["reason"], "weekend")
-        self.assertFalse(alerts.market_status(ny("2028-03-01T10:00"))["calendar_known"])
+        self.assertTrue(alerts.market_status(ny("2028-03-01T10:00"))["calendar_known"])
+        self.assertFalse(alerts.market_status(ny("2028-01-17T10:00"))["open"])      # MLK Day, by rule
+        self.assertFalse(alerts.market_status(ny("2031-03-01T10:00"))["calendar_known"])
 
 
 class Quotes(unittest.TestCase):

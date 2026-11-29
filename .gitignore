@@ -6,3 +6,6 @@
 # Python
 __pycache__/
 *.pyc
+
+# Claude Code agent worktrees
+/.claude/worktrees/
