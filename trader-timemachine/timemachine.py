@@ -21,9 +21,10 @@ How the replays work:
   2. The pool. Every bar becomes ratios to the previous bar's close:
      (open, high, low, close) / prev close. Then two filters (both skipped,
      with a note, when they would leave fewer than 20 sessions):
-     outliers (an earnings or news proxy): a session whose largest bar range,
-       (high - low) / prev close, is over 3x the median of every session's
-       largest range is left out (--keep-outliers keeps it);
+     outliers (an earnings or news proxy): a session whose largest bar range up
+       to the plan's entry bar, (high - low) / prev close, is over 3x the median
+       of every session's largest range up to that bar is left out (nothing after
+       the entry bar decides it; --keep-outliers keeps it);
      --pool triggered (default): only the sessions where the plan's own entry
        rule (the history's orb rule, below) fired at or before the plan's
        entry bar. --pool all keeps every session.
@@ -91,8 +92,9 @@ that breaks even at the plan's target R: 1 / (1 + R), so 50 % at 1R and 33 % at
   15 points or more     "Strongly toward the target" / "Strongly toward the stop"
 First, though, the sampling error. 10,000 replays built from 59 past days are
 still 59 days of evidence, so the 95 % Wilson interval on the target's share
-(z = 1.96) uses n = the number of past sessions in the pool, never the replay
-count. When that interval covers the break-even share, the verdict reads
+(z = 1.96) uses n = the past sessions behind the replays that hit a side (the
+pool's sessions times p_target + p_stop), never the replay count and never every
+session when most replays hit neither. When that interval covers the break-even share, the verdict reads
   "Inconclusive: the past sessions cannot tell this apart from break-even. ..."
 and the lean wording above is printed under it as "For information only: ...".
 The history's target share gets its own Wilson interval, n = target + stop.
@@ -515,7 +517,10 @@ def build_ratios(sessions):
 
 def reflect_shift(d, first, end):
     """Shift d of a block covering slots first..end, reflected back off the slot
-    edges 1 and 77 (no clipping, so the edge slot is not drawn more often)."""
+    edges 1 and 77. Clipping would pile draws onto the edge slot; reflecting does the
+    opposite and draws the edge slot a little LESS often (a shift of 0 is one outcome
+    where the interior slots get two), so the 3:55 PM bar is used about a fifth of
+    the time when a block ends there. The effect is small and is not corrected."""
     lo, hi = 1 - first, SESSION_BARS - 1 - end
     if d > hi:
         d = 2 * hi - d
@@ -984,14 +989,20 @@ def lean(mc):
 
 
 def share_interval(mc):
-    """(lo, hi, n) of the target's share, n = the past sessions the replays were built
-    from (never the replay count: 10,000 replays of 59 days are still 59 days of
-    evidence). None when mc carries no pool_sessions or nothing hit a side."""
+    """(lo, hi, n) of the target's share. The share is measured only over the replays
+    that hit a side, so the evidence is the past sessions behind THOSE replays:
+    n = pool_sessions x (p_target + p_stop), never the replay count (10,000 replays of
+    59 days are still 59 days of evidence) and never every session (when 70 % of the
+    replays hit neither, 59 sessions are about 18 sessions of evidence on the share).
+    None when mc carries no pool_sessions or nothing hit a side."""
     lv, n = lean(mc), mc.get("pool_sessions")
     if lv is None or not n:
         return None
-    lo, hi = wilson(lv[1], n)
-    return lo, hi, n
+    n_eff = n * (mc["p_target"] + mc["p_stop"])
+    if n_eff <= 0:
+        return None
+    lo, hi = wilson(lv[1], n_eff)
+    return lo, hi, n_eff
 
 
 def inconclusive(mc):
@@ -1010,9 +1021,9 @@ def verdict(mc):
             _until12(mc), _until12(mc))
     if inconclusive(mc):
         lo, hi, n = share_interval(mc)
-        return ("%s. The target came first in %.1f %% of the replays that hit one side; %d past sessions give "
-                "a 95 %% interval of %.1f %% to %.1f %%, and break-even is %.1f %%."
-                % (INCONCLUSIVE, 100 * lv[1], n, 100 * lo, 100 * hi, 100 * lv[2]))
+        return ("%s. The target came first in %.1f %% of the replays that hit one side; about %d past sessions "
+                "of such replays give a 95 %% interval of %.1f %% to %.1f %%, and break-even is %.1f %%."
+                % (INCONCLUSIVE, 100 * lv[1], max(1, int(round(n))), 100 * lo, 100 * hi, 100 * lv[2]))
     return lean_line(mc)
 
 
@@ -1052,10 +1063,12 @@ def verdict_notes(mc):
 
 
 def interval_fields(mc):
-    """The JSON fields of the verdict's interval: n_sessions, target_share, the 95 %
-    Wilson interval on it (n = past sessions) and the break-even share."""
+    """The JSON fields of the verdict's interval: n_sessions (the pool), n_effective (the
+    sessions behind the replays that hit a side, the n of the interval), target_share, the
+    95 % Wilson interval on it and the break-even share."""
     lv, ci = lean(mc), share_interval(mc)
     return {"n_sessions": mc.get("pool_sessions"),
+            "n_effective": round(ci[2], 1) if ci else None,
             "target_share": round(lv[1], 4) if lv else None,
             "target_share_ci95": [round(ci[0], 4), round(ci[1], 4)] if ci else None,
             "break_even_share": round(lv[2], 4) if lv else None}
@@ -1074,11 +1087,12 @@ def history_interval(h):
 OUTLIER_X = 3.0      # a session whose largest bar range is over 3x the pool's median largest range
 
 
-def largest_range(D):
-    """A session's largest bar range, relative: (high - low) / the previous close
-    (the first bar: / its own open)."""
+def largest_range(D, upto=SESSION_BARS - 1):
+    """A session's largest bar range through bar `upto`, relative: (high - low) / the
+    previous close (the first bar: / its own open). The pool filter passes the plan's
+    entry bar, so a session is never kept or dropped for what happened after it."""
     return max([(D[0]["h"] - D[0]["l"]) / D[0]["o"]] +
-               [(D[i]["h"] - D[i]["l"]) / D[i - 1]["c"] for i in range(1, SESSION_BARS)])
+               [(D[i]["h"] - D[i]["l"]) / D[i - 1]["c"] for i in range(1, upto + 1)])
 
 
 def select_pool(sessions, rule, k, last, side, entry_win, pool="triggered", keep_outliers=False):
@@ -1092,7 +1106,7 @@ def select_pool(sessions, rule, k, last, side, entry_win, pool="triggered", keep
             "outliers_left_out": [], "pool_notes": []}
     use = list(sessions)
     if not keep_outliers:
-        big = [largest_range(D) for _, D in use]
+        big = [largest_range(D, k) for _, D in use]
         med = statistics.median(big)
         out = [d for (d, _), b in zip(use, big) if b > OUTLIER_X * med]
         if out and len(use) - len(out) >= MIN_SESSIONS:
@@ -1321,8 +1335,8 @@ def report(doc):
     ci = share_interval(m)
     if ci:
         lv = lean(m)
-        lines.append("  Target's share of the replays that hit one side: %s, 95 %% interval %s to %s over n = %d past "
-                     "sessions (break-even %s)." % (pc(lv[1]), pc(ci[0]), pc(ci[1]), ci[2], pc(lv[2])))
+        lines.append("  Target's share of the replays that hit one side: %s, 95 %% interval %s to %s over about %d past "
+                     "sessions' worth of replays that hit a side (break-even %s)." % (pc(lv[1]), pc(ci[0]), pc(ci[1]), max(1, int(round(ci[2]))), pc(lv[2])))
     lines.append("")
     hist_ci = ""
     if h.get("target_share_ci95"):

@@ -108,7 +108,8 @@ An example, the trade in the reel: Tesla, Monday October 19 2026, real data.
    3:55 PM 49.1 %. It also re-ran the same rule on all 59 real sessions: it
    fired 33 times, 13 hit the target, 15 the stop, 5 neither. Its verdict:
    inconclusive, the past sessions cannot tell this apart from break-even
-   (24 sessions put the target's share anywhere from 36 % to 73 %). That is
+   (about 12 sessions' worth of replays that hit a side put the target's
+   share anywhere from 30 % to 78 %). That is
    the point of looking before you risk a dollar. (The reel's original
    bar-by-bar replay, 29.4 % / 25.5 % / 45.1 % to the 4:00 PM close, comes
    back exactly with `--method bar --pool all --keep-outliers --until 16:00`,

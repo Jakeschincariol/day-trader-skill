@@ -38,8 +38,8 @@ SIM_HIST = {"lo": 351.75, "hi": 377.39,
             "bins": [107, 109, 128, 199, 252, 331, 465, 571, 689, 694, 757, 811, 761, 732, 686, 558, 503, 452,
                      327, 244, 160, 125, 102, 78]}
 REEL_VERDICT = ("Inconclusive: the past sessions cannot tell this apart from break-even. The target came "
-                "first in 53.6 % of the replays that hit one side; 59 past sessions give a 95 % interval of "
-                "41.0 % to 65.7 %, and break-even is 50.0 %.")
+                "first in 53.6 % of the replays that hit one side; about 32 past sessions of such replays "
+                "give a 95 % interval of 36.9 % to 69.4 %, and break-even is 50.0 %.")
 REEL_LEAN = "Close to a coin flip: target first 29.4 % vs stop first 25.5 %."
 # The reel's sim.py, reproduced draw for draw: the old bar-by-bar method over every full session (no
 # outlier rule), run to the 4:00 PM close (the plan's own flat_by, 15:55, is now the default end).
@@ -131,8 +131,9 @@ class Reel(unittest.TestCase):
                          ("2026-07-28", 307.97, 304.89, 311.05, "target"))
 
     def test_the_verdict_is_inconclusive(self):
-        # 1R breaks even at 50 % of the replays that hit one side; the reel's target got 53.6 %, but over
-        # only 59 past sessions the 95 % Wilson interval runs 41.0 % to 65.7 %: break-even is inside it
+        # 1R breaks even at 50 % of the replays that hit one side; the reel's target got 53.6 %, but 45 % of
+        # the 59 sessions' replays hit neither, so the share rests on about 32 sessions and the 95 % Wilson
+        # interval runs 36.9 % to 69.4 %: break-even is inside it
         self.assertEqual(self.doc["verdict"], REEL_VERDICT)
         self.assertTrue(self.doc["inconclusive"])
         gap, share, even = tm.lean(self.doc["mc"])
@@ -141,8 +142,8 @@ class Reel(unittest.TestCase):
                          ["For information only: " + REEL_LEAN,
                           "45.1 % of the replays hit neither by 4:00 PM; the price at 4:00 PM decides those."])
         m = self.doc["mc"]
-        self.assertEqual((m["n_sessions"], m["target_share"], m["target_share_ci95"], m["break_even_share"]),
-                         (59, 0.5355, [0.41, 0.6567], 0.5))
+        self.assertEqual((m["n_sessions"], m["n_effective"], m["target_share"], m["target_share_ci95"],
+                          m["break_even_share"]), (59, 32.4, 0.5355, [0.3693, 0.6943], 0.5))
 
     def test_the_interval_uses_sessions_not_replays(self):
         # the same odds from 10,000 replays of 59 sessions and of 5,000 sessions: only n changes the interval
@@ -185,7 +186,8 @@ class Reel(unittest.TestCase):
                      "Average R: +0.034", "fired 33 times: 13 target, 15 stop, 5 neither. Average R -0.062",
                      REEL_VERDICT + "\nFor information only: " + REEL_LEAN + "\n45.1 % of the replays "
                      "hit neither by 4:00 PM; the price at 4:00 PM decides those.", "not a prediction", "--seed 19",
-                     "95 % interval 41.0 % to 65.7 % over n = 59 past sessions (break-even 50.0 %)"):
+                     "95 % interval 36.9 % to 69.4 % over about 32 past sessions' worth of replays that hit a side "
+                     "(break-even 50.0 %)"):
             self.assertIn(line, text)
         for word in ("profit", "P&L", "guarantee", "real time", "tick by tick"):
             self.assertNotIn(word, text)
@@ -212,11 +214,12 @@ class Default(unittest.TestCase):
         self.assertEqual(m["distinct_band_paths"], 2000)       # a real spread, not 24 outcomes
 
     def test_the_tsla_fixture_reads_inconclusive(self):
-        # the history is 13 target vs 15 stop; the replays' 55.4 % rests on 24 sessions: 36.2 % to 73.2 %
+        # the history is 13 target vs 15 stop; the replays' 55.4 % rests on about 12 sessions that hit a side
+        # (24 sessions, 49 % of the replays hit neither): 29.8 % to 78.5 %
         self.assertTrue(self.doc["inconclusive"])
         self.assertEqual(self.doc["verdict"], tm.INCONCLUSIVE + ". The target came first in 55.4 % of the replays "
-                                              "that hit one side; 24 past sessions give a 95 % interval of 36.2 % "
-                                              "to 73.2 %, and break-even is 50.0 %.")
+                                              "that hit one side; about 12 past sessions of such replays give a 95 % "
+                                              "interval of 29.8 % to 78.5 %, and break-even is 50.0 %.")
         self.assertEqual(self.doc["verdict_notes"][0], "For information only: Leans toward the target: target first "
                                                        "28.2 % vs stop first 22.7 %.")
         h = self.doc["history"]
@@ -225,7 +228,7 @@ class Default(unittest.TestCase):
         for line in ("Method block: each replay chains runs of 6 bars",
                      "Pool: the 24 of 59 full sessions where the plan's own rule triggered by 10:15 AM.",
                      "Left out 1 outlier session(s), largest bar range over 3x the median",
-                     "over n = 24 past sessions", "built from 24 of TSLA's own last 59 full sessions"):
+                     "over about 12 past sessions' worth of replays that hit a side", "built from 24 of TSLA's own last 59 full sessions"):
             self.assertIn(line, text)
 
     def test_the_new_default_differs_from_the_old_method(self):
@@ -773,8 +776,8 @@ class Plans(unittest.TestCase):
         self.assertEqual((m["r_at_target"], m["p_target"], m["p_stop"], m["avg_R"]), (2.0, 0.3345, 0.6238, 0.067))
         self.assertEqual((m["p_stop_gap"], m["avg_stop_R"]), (0.0043, -1.001))
         self.assertEqual(doc["verdict"], tm.INCONCLUSIVE + ". The target came first in 34.9 % of the replays that "
-                                         "hit one side; 59 past sessions give a 95 % interval of 24.0 % to 47.6 %, "
-                                         "and break-even is 33.3 %.")
+                                         "hit one side; about 57 past sessions of such replays give a 95 % interval of "
+                                         "23.8 % to 47.9 %, and break-even is 33.3 %.")
         self.assertEqual(doc["verdict_notes"], [
             "For information only: Close to break-even: at 2R the target has to come first in 33 % of the "
             "replays that hit one side; it did in 35 % (target first 33.5 % vs stop first 62.4 %)."])
@@ -785,14 +788,60 @@ class Plans(unittest.TestCase):
         m = doc["mc"]
         self.assertEqual((m["r_at_target"], m["p_target"], m["p_stop"], m["p_neither"], m["avg_R"]),
                          (2.0, 0.0397, 0.2558, 0.7045, 0.042))
-        self.assertEqual(doc["verdict"], "Strongly toward the stop: at 2R the target has to come first in 33 % of "
-                                         "the replays that hit one side; it did in 13 % (target first 4.0 % vs stop "
-                                         "first 25.6 %).")
+        # 70 % of the replays hit neither, so the 13 % share rests on about 17 sessions: 4.1 % to 36.0 % covers
+        # the 33 % break-even. Before the interval used every session it read "Strongly toward the stop" while
+        # the same run's average R was +0.042.
+        self.assertTrue(doc["inconclusive"])
+        self.assertEqual(doc["verdict"], tm.INCONCLUSIVE + ". The target came first in 13.4 % of the replays that "
+                                         "hit one side; about 17 past sessions of such replays give a 95 % interval "
+                                         "of 4.1 % to 36.0 %, and break-even is 33.3 %.")
         self.assertEqual(doc["verdict_notes"], [
+            "For information only: Strongly toward the stop: at 2R the target has to come first in 33 % of the "
+            "replays that hit one side; it did in 13 % (target first 4.0 % vs stop first 25.6 %).",
             "70.5 % of the replays hit neither by 4:00 PM; the price at 4:00 PM decides those.",
             "Average R is +0.042 all the same: the replays that hit neither pull it the other way."])
         text = "\n".join(tm.report(doc))
-        self.assertIn(doc["verdict"] + "\n" + doc["verdict_notes"][0] + "\n" + doc["verdict_notes"][1], text)
+        self.assertIn(doc["verdict"] + "\n" + doc["verdict_notes"][0] + "\n" + doc["verdict_notes"][1]
+                      + "\n" + doc["verdict_notes"][2], text)
+
+
+class IntervalEvidence(unittest.TestCase):
+    """The interval's n is the sessions behind the replays that hit a side, not every session."""
+
+    def test_n_is_the_sessions_that_hit_a_side(self):
+        mc = {"pool_sessions": 59, "p_target": 0.04, "p_stop": 0.26, "r_at_target": 2.0, "cost_r": 0.0}
+        lo, hi, n = tm.share_interval(mc)
+        self.assertAlmostEqual(n, 59 * 0.30, places=6)
+        wide = tm.wilson(0.04 / 0.30, 59)
+        self.assertLess(lo, wide[0])          # fewer trials, a wider interval
+        self.assertGreater(hi, wide[1])
+
+    def test_day_method_reads_inconclusive_where_the_old_n_overclaimed(self):
+        # one whole past session per replay: 24 sessions, only about half hit a side. With n = 24 the share
+        # 74.6 % came out "Strongly toward the target" (interval 54.7 % to 87.7 %); on the 12 sessions that
+        # actually hit a side it is inconclusive.
+        doc = machine(**dict(REEL, method="day", pool="triggered", keep_outliers=False))
+        m = doc["mc"]
+        self.assertLess(m["n_effective"], m["n_sessions"])
+        self.assertTrue(doc["inconclusive"], doc["verdict"])
+
+    def test_no_side_hit_means_no_interval(self):
+        self.assertIsNone(tm.share_interval({"pool_sessions": 24, "p_target": 0.0, "p_stop": 0.0}))
+
+
+class OutlierFilterHasNoLookahead(unittest.TestCase):
+    def session(self, spike_at=None):
+        D = [{"o": 100.0, "h": 100.1, "l": 99.9, "c": 100.0} for _ in range(tm.SESSION_BARS)]
+        if spike_at is not None:
+            D[spike_at] = {"o": 100.0, "h": 110.0, "l": 90.0, "c": 100.0}
+        return D
+
+    def test_a_spike_after_the_entry_bar_is_not_counted(self):
+        quiet, late, early = self.session(), self.session(spike_at=40), self.session(spike_at=3)
+        k = 8
+        self.assertEqual(tm.largest_range(late, k), tm.largest_range(quiet, k))
+        self.assertGreater(tm.largest_range(early, k), tm.largest_range(quiet, k))
+        self.assertGreater(tm.largest_range(late), tm.largest_range(quiet))   # the whole day still sees it
 
 
 class Network(unittest.TestCase):
@@ -900,7 +949,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(doc["mc"]["p_stop"], 0.2548)
         self.assertNotIn("sample_paths", doc["mc"])
         self.assertEqual(doc["verdict"], REEL_VERDICT)
-        self.assertEqual((doc["mc"]["n_sessions"], doc["mc"]["target_share_ci95"]), (59, [0.41, 0.6567]))
+        self.assertEqual((doc["mc"]["n_sessions"], doc["mc"]["target_share_ci95"]), (59, [0.3693, 0.6943]))
         self.assertFalse(os.path.exists(self.out))
 
     def test_the_plan_as_flags_matches_the_file(self):

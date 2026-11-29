@@ -62,8 +62,9 @@ bars), `--method block|bar|day` (default block), `--block N` (default 6),
    are left out. Every bar becomes four ratios to the bar before it:
    open, high, low and close over the previous close. Two filters follow,
    each skipped with a printed note when it would leave fewer than 20
-   sessions. **Outliers**: a session whose largest bar range is over 3 times
-   the median of every session's largest range (an earnings or news proxy)
+   sessions. **Outliers**: a session whose largest bar range up to the entry
+   bar is over 3 times the median of every session's largest range up to that
+   bar (an earnings or news proxy; nothing after the entry decides it)
    is left out; `--keep-outliers` keeps it. **`--pool triggered`** (the
    default): only the past sessions where the plan's own entry rule fired by
    the plan's entry bar, so the replays come from days that looked like
@@ -121,11 +122,13 @@ bars), `--method block|bar|day` (default block), `--block N` (default 6),
    the 74.6 % that hit a side, and got 32 %), not a loser.
    **But first the sampling error.** 10,000 replays built from 59 past
    days are still only 59 days of evidence. The tool puts a 95 % Wilson
-   interval on the target's share with n = the number of past sessions in
-   the pool (never the 10,000 replays). When that interval covers
-   break-even, the verdict reads, word for word, "Inconclusive: the past
-   sessions cannot tell this apart from break-even." followed by the share,
-   n and the interval, and the lean wording above moves to the next line as
+   interval on the target's share. The share is measured over the replays
+   that hit a side, so n = the past sessions behind those replays (the
+   pool's sessions times the share of replays that hit a side), never the
+   10,000 replays and never every session when most replays hit neither.
+   When that interval covers break-even, the verdict reads, word for word,
+   "Inconclusive: the past sessions cannot tell this apart from
+   break-even." followed by the share, n and the interval, and the lean wording above moves to the next line as
    "For information only: ...". Expect most real plans to read
    inconclusive: 20 to 60 past sessions can rarely tell a few points of
    edge from none. The history line carries its own interval (n = its
@@ -187,17 +190,18 @@ Left out 1 outlier session(s), largest bar range over 3x the median (an earnings
   Price at 3:55 PM: median 364.34, 90 % of replays between 356.05 and 372.44.
   Average R: +0.045
   Costs: not modeled (--cost-bps 0): no commission, no slippage, the entry at the trigger bar's exact close.
-  Target's share of the replays that hit one side: 55.4 %, 95 % interval 36.2 % to 73.2 % over n = 24 past sessions (break-even 50.0 %).
+  Target's share of the replays that hit one side: 55.4 %, 95 % interval 29.8 % to 78.5 % over about 12 past sessions' worth of replays that hit a side (break-even 50.0 %).
 History: ... on each of the 59 real full sessions fired 33 times: 13 target, 15 stop, 5 neither. Average R -0.070. Target share 46.4 % of 28, 95 % interval 29.5 % to 64.2 %.
-Inconclusive: the past sessions cannot tell this apart from break-even. The target came first in 55.4 % of the replays that hit one side; 24 past sessions give a 95 % interval of 36.2 % to 73.2 %, and break-even is 50.0 %.
+Inconclusive: the past sessions cannot tell this apart from break-even. The target came first in 55.4 % of the replays that hit one side; about 12 past sessions of such replays give a 95 % interval of 29.8 % to 78.5 %, and break-even is 50.0 %.
 For information only: Leans toward the target: target first 28.2 % vs stop first 22.7 %.
 49.1 % of the replays hit neither by 3:55 PM; the price at 3:55 PM decides those.
 ```
 
 At 1R the target has to come first in half of the replays that hit one
 side. It did in 55.4 %, which used to read "Leans toward the target". But
-those replays rest on 24 past sessions, and 24 sessions cannot tell 55 %
-from 50 %: the interval runs from 36 % to 73 %. The real history (13
+those replays rest on about 12 past sessions that hit a side (24 sessions
+in the pool, and half of their replays hit neither), and 12 sessions cannot
+tell 55 % from 50 %: the interval runs from 30 % to 78 %. The real history (13
 target, 15 stop) cannot either. That is the honest answer for this setup,
 and it is what the user should hear before `/trader-budget` sizes 8 shares.
 

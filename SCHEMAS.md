@@ -385,8 +385,9 @@ simulation), `history` (the replay of past sessions), `verdict`, `verdict_notes`
   used (`method`, `block`, `window`), costs (`cost_bps`, `cost_r`), gap and both-touched rates
   (`p_stop_gap`, `p_both_touched`, `avg_stop_R`), the pool (`pool_sessions` is the sessions actually
   used, `full_sessions` all of them, `pool`, `keep_outliers`, `outliers_left_out`, `pool_notes`), and
-  the sampling error: `n_sessions`, `target_share`, `target_share_ci95` (a 95 % Wilson interval,
-  n = past sessions, never the replay count) and `break_even_share`.
+  the sampling error: `n_sessions`, `n_effective` (the sessions behind the replays that hit a side,
+  the n of the interval), `target_share`, `target_share_ci95` (a 95 % Wilson interval,
+  never n = the replay count) and `break_even_share`.
 - `history`: the plan's own rule replayed on every full past session: `entry_window`, `sessions`,
   `triggered`, `target`, `stop`, `close`, `green`, `avg_R`, `rule`, `trades`, plus
   `target_share` and `target_share_ci95`.
