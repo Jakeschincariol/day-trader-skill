@@ -58,6 +58,28 @@ import math
 import os
 import sys
 
+
+# >>> schema-version (generated from tools/schema_block.py by tools/sync_calendar.py; edit it there, not here)
+# The files the skills pass to each other carry a top-level "schema" number (see SCHEMAS.md).
+# A file without the key is version 1 (older files). A newer or malformed number is refused.
+SCHEMA_VERSION = 1
+
+
+def schema_problem(doc, what):
+    """None when this tool may read doc, else a message naming `what` (the file) to show the user."""
+    if not isinstance(doc, dict) or "schema" not in doc:
+        return None
+    v = doc["schema"]
+    if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+        return ("%s has \"schema\": %s, which is not a whole number from 1 up. Not guessing what it "
+                "means: fix or remove that key (this tool writes schema %d)." % (what, json.dumps(v), SCHEMA_VERSION))
+    if v > SCHEMA_VERSION:
+        return ("%s is schema %d, but this tool only knows schema %d (the file was written by a newer "
+                "day-trader-skill). Update the plugin before using this file; not guessing at a newer format."
+                % (what, v, SCHEMA_VERSION))
+    return None
+# <<< schema-version
+
 # v2 defaults: the contract's config.example.json. Missing keys fall back to these.
 DEFAULTS = {
     "budget": None,
@@ -157,20 +179,25 @@ def utc_iso(now_utc=None):
 
 # ---------------------------------------------------------------- inputs
 
-def read_json(path, what):
+def read_json(path, what, versioned=True):
     try:
         with open(path, encoding="utf-8") as fh:
-            return json.load(fh)
+            doc = json.load(fh)
     except FileNotFoundError:
         raise SizeError("no %s at %s" % (what, path))
     except json.JSONDecodeError as e:
         raise SizeError("%s is not valid JSON: %s" % (path, e))
+    problem = schema_problem(doc, path) if versioned else None
+    if problem:
+        raise SizeError(problem)
+    return doc
 
 
 def load_config(path):
     cfg = dict(DEFAULTS)
     if path and os.path.exists(path):
         cfg.update(read_json(path, "config"))
+        cfg.pop("schema", None)
     return cfg
 
 
@@ -233,6 +260,8 @@ def load_prices(path):
     prices = data.get("prices", data) if isinstance(data, dict) else {}
     out = {}
     for t, p in prices.items():
+        if prices is data and t == "schema":   # a bare {TICKER: price} file may carry the key
+            continue
         try:
             out[str(t).upper()] = float(p)
         except (TypeError, ValueError):
@@ -754,6 +783,7 @@ def write_orders(path, orders, cfg, source="", now_utc=None):
     if d:
         os.makedirs(d, exist_ok=True)
     doc = {
+        "schema": SCHEMA_VERSION,
         "created_by": "trader-budget",
         "created_at": utc_iso(now_utc),
         "status": "proposed",
@@ -823,7 +853,7 @@ def run_weights(a, cfg):
     if a.weights:
         rows = parse_weights(weights_from_arg(a.weights))
     else:
-        data = read_json(a.targets, "weights file")
+        data = read_json(a.targets, "weights file", versioned=False)
         rows = parse_weights(data)
         if isinstance(data, dict):
             source = data.get("source", "")

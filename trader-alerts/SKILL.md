@@ -6,7 +6,7 @@ description: >-
   by close" at your flat-by time), plus above / below / stop / target levels,
   percent moves from the previous close, any time of day, and the NYSE
   opening bell, each ringing once so you are not spammed. Knows NYSE hours
-  with the 2026 and 2027 holidays and 1:00 p.m. early closes, works out New
+  with the 2022 to 2030 holidays and 1:00 p.m. early closes, works out New
   York time itself, fetches free delayed quotes (Yahoo chart JSON, Stooq
   CSV) one ticker at a time, and writes trader/prices.json for sizing and the
   risk check. Use when the user says "alert me when", "tell me if TSLA hits",
@@ -88,18 +88,19 @@ close, so "flat by close" at 15:55 rings at 12:55 on those days.
 ## The NYSE clock
 
 Regular session 9:30 a.m. to 4:00 p.m. New York time, closed on weekends and
-on these holidays, from nyse.com/markets/hours-calendars (read 2026-10-13):
-
-- 2026: Jan 1, Jan 19, Feb 16, Apr 3 (Good Friday), May 25, Jun 19, Jul 3
-  (Independence Day observed), Sep 7, Nov 26, Dec 25. Early close 1:00 p.m. on
-  Nov 27 and Dec 24.
-- 2027: Jan 1, Jan 18, Feb 15, Mar 26 (Good Friday), May 31, Jun 18
-  (Juneteenth observed), Jul 5 (Independence Day observed), Sep 6, Nov 25,
-  Dec 24 (Christmas observed). Early close 1:00 p.m. on Nov 26.
+on the ten NYSE holidays, with the weekend rule (a Saturday holiday is taken on
+the Friday, a Sunday holiday on the Monday, except New Year's Day on a
+Saturday) and 1:00 p.m. early closes on the day after Thanksgiving, July 3 and
+Christmas Eve when those are weekdays. The tool works the dates out by rule for
+2022 to 2030. 2022 to 2025 match the calendars NYSE published, and 2026 and 2027
+match the lists read from nyse.com/markets/hours-calendars on 2026-10-13. Later
+years are derived, so check nyse.com when it matters. A rule cannot know about
+one-off closures such as a day of mourning or a storm; `NYSE_EXTRA_CLOSURES`
+holds the ones announced so far.
 
 Daylight saving time is worked out in the tool, so it needs no time zone
-files and ignores the computer's own zone. For any other year it says the
-holiday list is unknown.
+files and ignores the computer's own zone. For a year outside 2022 to 2030 it
+says the holiday list is unknown, and trader-risk blocks entries.
 
 ## Steps
 

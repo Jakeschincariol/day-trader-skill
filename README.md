@@ -76,7 +76,8 @@ or in the `SEC_USER_AGENT` environment variable.
 ## How to use it
 
 Everything lands in a `trader/` folder in your project, and each skill reads
-what the last one wrote:
+what the last one wrote (the files, their fields and their `schema` version are in
+[SCHEMAS.md](SCHEMAS.md)):
 
 ```
 scanner -> news -> entry -> exit -> timemachine -> budget -> risk -> broker   (one trade)
@@ -99,13 +100,20 @@ An example, the trade in the reel: Tesla, Monday October 19 2026, real data.
 4. **`/trader-exit`** set the plan before the entry: stop at the range's
    midpoint, 358.32, so 5.86 a share at risk; target one times that risk,
    370.04; flat by 3:55 PM either way.
-5. **`/trader-timemachine`** replayed the rest of the day 10,000 times, each
-   5-minute candle drawn from TSLA's own candles at that time of day over the
-   previous 59 sessions (seed 19, so anyone can repeat it): target first
-   29.4 %, stop first 25.5 %, still open at the close 45.1 %. It also re-ran
-   the same rule on those 59 real sessions: it fired 33 times, 13 hit the
-   target, 15 the stop, 5 neither. Its verdict: close to a coin flip. That is
-   the point of looking before you risk a dollar.
+5. **`/trader-timemachine`** replayed the rest of the day, up to the 3:55 PM
+   flat-by, 10,000 times, chaining 30-minute stretches of TSLA's own real
+   sessions at that time of day, taken from the 24 of the previous 59
+   sessions where the same breakout had fired by 10:15 (seed 19, so anyone
+   can repeat it): target first 28.2 %, stop first 22.7 %, still open at
+   3:55 PM 49.1 %. It also re-ran the same rule on all 59 real sessions: it
+   fired 33 times, 13 hit the target, 15 the stop, 5 neither. Its verdict:
+   inconclusive, the past sessions cannot tell this apart from break-even
+   (about 12 sessions' worth of replays that hit a side put the target's
+   share anywhere from 30 % to 78 %). That is
+   the point of looking before you risk a dollar. (The reel's original
+   bar-by-bar replay, 29.4 % / 25.5 % / 45.1 % to the 4:00 PM close, comes
+   back exactly with `--method bar --pool all --keep-outliers --until 16:00`,
+   and reads inconclusive too.)
 6. **`/trader-budget`** with a $5,000 account and a $50 max loss per trade:
    50 / 5.86 = 8 shares ($2,913.44). If the stop fills at 358.32, the loss is
    $46.88. It writes one bracket order: buy 8 TSLA, stop-loss 358.32,
@@ -211,6 +219,8 @@ trader-alerts/      SKILL.md, alerts.py, alerts.example.json
 trader-analyst/     SKILL.md, facts.py, metrics.example.json
 trader-pelosi/      SKILL.md, ptr.py
 tests/              unittest suite + offline fixtures
+tools/              the shared blocks the sync script copies into each script
+SCHEMAS.md          the JSON files the skills pass to each other, and their versioning
 ```
 
 MIT. Made by [Jake Schincariol](https://opusjake.ai).

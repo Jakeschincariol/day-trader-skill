@@ -90,7 +90,10 @@ How the numbers work:
 - **The window** is New York time, worked out in the tool (daylight saving
   included), never from the computer's clock zone. Weekends and NYSE holidays
   are closed. On a 1:00 p.m. early close the window ends 3 hours earlier too.
-  Set both `no_entries_*` to null to switch the window off.
+  Set both `no_entries_*` to null to switch the time-of-day bounds off: an
+  entry is still blocked on weekends, holidays and outside 9:30 to 4:00, and
+  in a year outside the holiday list (2022 to 2030), because it cannot tell
+  whether the market is open.
 - **pdt_guard** (off by default) counts a day trade as a symbol bought and
   sold on the same day in the log, plus any entry placed today (it is meant
   to be flat by the close). FINRA removed the $25,000 pattern-day-trader

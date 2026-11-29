@@ -61,6 +61,28 @@ import time
 import urllib.error
 import urllib.request
 
+
+# >>> schema-version (generated from tools/schema_block.py by tools/sync_calendar.py; edit it there, not here)
+# The files the skills pass to each other carry a top-level "schema" number (see SCHEMAS.md).
+# A file without the key is version 1 (older files). A newer or malformed number is refused.
+SCHEMA_VERSION = 1
+
+
+def schema_problem(doc, what):
+    """None when this tool may read doc, else a message naming `what` (the file) to show the user."""
+    if not isinstance(doc, dict) or "schema" not in doc:
+        return None
+    v = doc["schema"]
+    if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+        return ("%s has \"schema\": %s, which is not a whole number from 1 up. Not guessing what it "
+                "means: fix or remove that key (this tool writes schema %d)." % (what, json.dumps(v), SCHEMA_VERSION))
+    if v > SCHEMA_VERSION:
+        return ("%s is schema %d, but this tool only knows schema %d (the file was written by a newer "
+                "day-trader-skill). Update the plugin before using this file; not guessing at a newer format."
+                % (what, v, SCHEMA_VERSION))
+    return None
+# <<< schema-version
+
 UA = "Mozilla/5.0 (compatible; day-trader-skill/2.0; +https://github.com/Jakeschincariol/day-trader-skill)"
 PAUSE = 0.5      # seconds between requests to the free endpoint
 BACKOFF = 5.0    # seconds before the one retry after an HTTP 429
@@ -71,34 +93,89 @@ INTERVALS = {"1m": 60, "5m": 300}
 DEFAULTS = {"no_entries_before": "09:45", "no_entries_after": "15:30"}
 EPOCH = datetime.datetime(1970, 1, 1)
 
-NYSE_HOLIDAYS = {
-    "2026-01-01": "New Year's Day",
-    "2026-01-19": "Martin Luther King, Jr. Day",
-    "2026-02-16": "Washington's Birthday",
-    "2026-04-03": "Good Friday",
-    "2026-05-25": "Memorial Day",
-    "2026-06-19": "Juneteenth National Independence Day",
-    "2026-07-03": "Independence Day (observed)",
-    "2026-09-07": "Labor Day",
-    "2026-11-26": "Thanksgiving Day",
-    "2026-12-25": "Christmas Day",
-    "2027-01-01": "New Year's Day",
-    "2027-01-18": "Martin Luther King, Jr. Day",
-    "2027-02-15": "Washington's Birthday",
-    "2027-03-26": "Good Friday",
-    "2027-05-31": "Memorial Day",
-    "2027-06-18": "Juneteenth National Independence Day (observed)",
-    "2027-07-05": "Independence Day (observed)",
-    "2027-09-06": "Labor Day",
-    "2027-11-25": "Thanksgiving Day",
-    "2027-12-24": "Christmas Day (observed)",
+# >>> nyse-calendar (generated from tools/calendar_block.py by tools/sync_calendar.py; edit it there, not here)
+CALENDAR_FIRST_YEAR = 2022  # the market has closed for Juneteenth since 2022
+CALENDAR_LAST_YEAR = 2030   # years past the published calendars are rule-derived; extend with care
+CALENDAR_YEARS = tuple(range(CALENDAR_FIRST_YEAR, CALENDAR_LAST_YEAR + 1))
+# One-off closures no rule can predict (days of mourning, storms). Add a line when NYSE announces one.
+NYSE_EXTRA_CLOSURES = {
+    "2025-01-09": "National Day of Mourning (President Carter)",
 }
-NYSE_EARLY_CLOSE = {  # 1:00 p.m. ET
-    "2026-11-27": "day after Thanksgiving",
-    "2026-12-24": "Christmas Eve",
-    "2027-11-26": "day after Thanksgiving",
-}
-CALENDAR_YEARS = (2026, 2027)
+
+
+def _easter(year):
+    a, b, c = year % 19, year // 100, year % 100
+    d, e = b // 4, b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    x = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * x) // 451
+    month = (h + x - 7 * m + 114) // 31
+    day = (h + x - 7 * m + 114) % 31 + 1
+    return datetime.date(year, month, day)
+
+
+def _nth_weekday(year, month, weekday, n):
+    d = datetime.date(year, month, 1)
+    d += datetime.timedelta(days=(weekday - d.weekday()) % 7)
+    return d + datetime.timedelta(weeks=n - 1)
+
+
+def _last_weekday(year, month, weekday):
+    d = datetime.date(year + (month == 12), month % 12 + 1, 1) - datetime.timedelta(days=1)
+    return d - datetime.timedelta(days=(d.weekday() - weekday) % 7)
+
+
+def _observed(d, name, new_year=False):
+    """(date, label) with the NYSE weekend rule: Saturday is taken on Friday, Sunday on Monday.
+    New Year's Day on a Saturday is not moved, so that Friday is a trading day (returns None)."""
+    if d.weekday() == 5:
+        if new_year:
+            return None
+        return d - datetime.timedelta(days=1), name + " (observed)"
+    if d.weekday() == 6:
+        return d + datetime.timedelta(days=1), name + " (observed)"
+    return d, name
+
+
+def nyse_holidays(year):
+    """{"YYYY-MM-DD": name} for the ten regular NYSE holidays of one year."""
+    rows = [
+        _observed(datetime.date(year, 1, 1), "New Year's Day", True),
+        (_nth_weekday(year, 1, 0, 3), "Martin Luther King, Jr. Day"),
+        (_nth_weekday(year, 2, 0, 3), "Washington's Birthday"),
+        (_easter(year) - datetime.timedelta(days=2), "Good Friday"),
+        (_last_weekday(year, 5, 0), "Memorial Day"),
+        _observed(datetime.date(year, 6, 19), "Juneteenth National Independence Day"),
+        _observed(datetime.date(year, 7, 4), "Independence Day"),
+        (_nth_weekday(year, 9, 0, 1), "Labor Day"),
+        (_nth_weekday(year, 11, 3, 4), "Thanksgiving Day"),
+        _observed(datetime.date(year, 12, 25), "Christmas Day"),
+    ]
+    return {r[0].isoformat(): r[1] for r in rows if r}
+
+
+def nyse_early_closes(year):
+    """{"YYYY-MM-DD": name} for the 1:00 p.m. ET closes of one year."""
+    out = {}
+    thanks = _nth_weekday(year, 11, 3, 4)
+    out[(thanks + datetime.timedelta(days=1)).isoformat()] = "day after Thanksgiving"
+    if datetime.date(year, 7, 3).weekday() < 5 and datetime.date(year, 7, 4).weekday() < 5:
+        out[datetime.date(year, 7, 3).isoformat()] = "day before Independence Day"
+    if datetime.date(year, 12, 24).weekday() < 5 and datetime.date(year, 12, 25).weekday() < 5:
+        out[datetime.date(year, 12, 24).isoformat()] = "Christmas Eve"
+    return out
+
+
+NYSE_HOLIDAYS = {}
+NYSE_EARLY_CLOSE = {}  # 1:00 p.m. ET
+for _year in CALENDAR_YEARS:
+    NYSE_HOLIDAYS.update(nyse_holidays(_year))
+    NYSE_EARLY_CLOSE.update(nyse_early_closes(_year))
+NYSE_HOLIDAYS.update(NYSE_EXTRA_CLOSURES)
+# <<< nyse-calendar
 OPEN = datetime.time(9, 30)
 CLOSE = datetime.time(16, 0)
 EARLY = datetime.time(13, 0)
@@ -382,6 +459,9 @@ def read_config(path):
                 doc = json.load(fh)
         except ValueError as e:
             raise EntryError("%s is not valid JSON: %s" % (path, e))
+        problem = schema_problem(doc, path)
+        if problem:
+            raise EntryError(problem)
         for k in DEFAULTS:
             if doc.get(k):
                 cfg[k] = doc[k]
@@ -561,7 +641,7 @@ def entry_doc(res, now_utc):
     """trader/entry.json, the contract shape (plus a plain-words reason)."""
     t = res.get("trigger") or {}
     orr = res.get("opening_range")
-    return {"created_by": "trader-entry", "symbol": res["symbol"], "setup": res["setup"], "side": "buy",
+    return {"schema": SCHEMA_VERSION, "created_by": "trader-entry", "symbol": res["symbol"], "setup": res["setup"], "side": "buy",
             "date": res["date"], "status": res["status"], "time": t.get("time"), "bar_start": t.get("bar_start"),
             "bar_index": t.get("bar_index"), "price": t.get("price"), "level": res.get("level"),
             "interval": res["interval"],
@@ -643,7 +723,7 @@ def describe(res):
         out.append("Early close today at 1:00 p.m. (%s): no new entries after %s." % (
             res["early_close"], res["no_entries_after"]))
     if not res.get("calendar_known"):
-        out.append("Holiday list covers %s only: check nyse.com for this date." % " and ".join(map(str, CALENDAR_YEARS)))
+        out.append("Holiday list covers %s to %s only: check nyse.com for this date." % (CALENDAR_FIRST_YEAR, CALENDAR_LAST_YEAR))
     return out
 
 
@@ -868,6 +948,9 @@ def cmd_watchlist(a):
             doc = json.load(fh)
     except ValueError as e:
         raise EntryError("%s is not valid JSON: %s" % (a.watchlist, e))
+    problem = schema_problem(doc, a.watchlist)
+    if problem:
+        raise EntryError(problem)
     hits = [h for h in (doc.get("hits") or []) if isinstance(h, dict) and h.get("symbol")]
     if not hits:
         raise EntryError("no hits in %s: the scanner found nothing to watch" % a.watchlist)

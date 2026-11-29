@@ -1,0 +1,11 @@
+# Account data, orders, risk logs and keys the skills write while you trade.
+/trader/
+.env
+*.env
+
+# Python
+__pycache__/
+*.pyc
+
+# Claude Code agent worktrees
+/.claude/worktrees/

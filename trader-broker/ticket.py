@@ -41,6 +41,28 @@ import os
 import re
 import sys
 
+
+# >>> schema-version (generated from tools/schema_block.py by tools/sync_calendar.py; edit it there, not here)
+# The files the skills pass to each other carry a top-level "schema" number (see SCHEMAS.md).
+# A file without the key is version 1 (older files). A newer or malformed number is refused.
+SCHEMA_VERSION = 1
+
+
+def schema_problem(doc, what):
+    """None when this tool may read doc, else a message naming `what` (the file) to show the user."""
+    if not isinstance(doc, dict) or "schema" not in doc:
+        return None
+    v = doc["schema"]
+    if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+        return ("%s has \"schema\": %s, which is not a whole number from 1 up. Not guessing what it "
+                "means: fix or remove that key (this tool writes schema %d)." % (what, json.dumps(v), SCHEMA_VERSION))
+    if v > SCHEMA_VERSION:
+        return ("%s is schema %d, but this tool only knows schema %d (the file was written by a newer "
+                "day-trader-skill). Update the plugin before using this file; not guessing at a newer format."
+                % (what, v, SCHEMA_VERSION))
+    return None
+# <<< schema-version
+
 ALPACA_FIELDS = ("symbol", "side", "qty", "notional", "type", "time_in_force", "limit_price",
                  "stop_price", "trail_price", "trail_percent", "extended_hours", "client_order_id",
                  "order_class", "take_profit_limit_price", "stop_loss_stop_price",
@@ -119,12 +141,19 @@ def read_json(path, what, required=True):
         return None
     try:
         with open(path, encoding="utf-8") as fh:
-            return json.load(fh)
+            doc = json.load(fh)
     except json.JSONDecodeError as e:
         raise TicketError("%s is not valid JSON: %s" % (path, e))
+    problem = schema_problem(doc, path)
+    if problem:
+        raise TicketError(problem)
+    return doc
 
 
 def write_json(path, data):
+    """Every file this script writes (orders, portfolio, broker state) is a contract file: schema first."""
+    if isinstance(data, dict):
+        data = dict([("schema", SCHEMA_VERSION)] + [(k, v) for k, v in data.items() if k != "schema"])
     d = os.path.dirname(path)
     if d:
         os.makedirs(d, exist_ok=True)
@@ -283,9 +312,12 @@ def parse_yes(reply, order, batch_symbols=()):
     if DOUBT_WORDS & set(words[1:]):
         return False, "the reply has a condition or a doubt in it; ask again"
     sym = str(order.get("symbol", "")).upper()
+    # Any other ticker named in the reply blocks the yes: a symbol from the batch (any case),
+    # or any ALL-CAPS word that is not this order's symbol ("yes NVDA" on a TSLA order).
     tokens = set(re.findall(r"[A-Z][A-Z.\-]{0,6}", raw.upper()))
     others = {s.upper() for s in batch_symbols} - {sym}
-    named = tokens & others
+    shouty = set(re.findall(r"(?<![A-Za-z])[A-Z]{1,6}(?:[.\-][A-Z]{1,2})?(?![A-Za-z])", raw))
+    named = (tokens & others) | (shouty - {sym, "Y", "YES", "USD"})
     if named:
         return False, "the reply names %s, but this order is for %s" % (", ".join(sorted(named)), sym)
     nums = [float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", raw)]
@@ -312,21 +344,34 @@ def latest(state, fp, today):
     return found
 
 
-def risk_verdict(risk, fp, today):
+DEFAULT_RISK_MAX_AGE_MIN = 15  # same freshness bar trader-risk uses for prices
+
+
+def risk_verdict(risk, fp, today, now=None, max_age_min=None):
     if not risk:
         return None, "trader-risk has not checked these orders (run check.py)"
     if risk.get("date") != today:
         return None, "the risk check is from %s, not today; run check.py again" % risk.get("date")
+    stamp = risk.get("now_new_york")
+    if now is not None and stamp:
+        limit = DEFAULT_RISK_MAX_AGE_MIN if max_age_min is None else max_age_min
+        try:
+            age = (now - parse_now(stamp)).total_seconds() / 60.0
+        except TicketError:
+            return None, "the risk check has an unreadable time (%s); run check.py again" % stamp
+        if age > limit:
+            return None, ("the risk check is %d minutes old (limit %s); run check.py again so the "
+                          "price, time window and limits are re-checked" % (age, limit))
     for r in risk.get("results", []):
         if r.get("fingerprint") == fp:
             return r, None
     return None, "this exact order was not in the last risk check (it changed or is new); run check.py again"
 
 
-def status_of(order, risk, state, today):
+def status_of(order, risk, state, today, now=None, cfg=None):
     """(ready, label, risk_result)"""
     fp = fingerprint(order)
-    rv, why = risk_verdict(risk, fp, today)
+    rv, why = risk_verdict(risk, fp, today, now, (cfg or {}).get("risk_max_age_minutes"))
     if rv is None:
         return False, "NOT READY: " + why, None
     if rv.get("verdict") != "PASS":
@@ -349,8 +394,8 @@ def kind_of(order, rv):
 
 # ---------------------------------------------------------------- rendering
 
-def render(order, idx, total, cfg, risk, state, today):
-    ready, label, rv = status_of(order, risk, state, today)
+def render(order, idx, total, cfg, risk, state, today, now=None):
+    ready, label, rv = status_of(order, risk, state, today, now, cfg)
     broker = str(cfg.get("broker", "alpaca")).lower()
     paper = cfg.get("paper", True)
     acct = "PAPER account" if paper else "LIVE ACCOUNT, REAL MONEY"
@@ -379,8 +424,8 @@ def render(order, idx, total, cfg, risk, state, today):
     return "\n".join(lines), ready
 
 
-def ticket_json(order, idx, cfg, risk, state, today):
-    ready, label, rv = status_of(order, risk, state, today)
+def ticket_json(order, idx, cfg, risk, state, today, now=None):
+    ready, label, rv = status_of(order, risk, state, today, now, cfg)
     loss, stop = max_loss(order)
     return {"index": idx, "ready": ready, "status": label, "plain": plain(order),
             "fingerprint": fingerprint(order), "paper": bool(cfg.get("paper", True)),
@@ -483,12 +528,12 @@ def cmd_show(a):
     orders, cfg, risk, state, today, now = _load(a)
     picks = [(a.index, _pick(orders, a.index))] if a.index else list(enumerate(orders, 1))
     if a.json:
-        out = [ticket_json(o, i, cfg, risk, state, today) for i, o in picks]
+        out = [ticket_json(o, i, cfg, risk, state, today, now) for i, o in picks]
         print(json.dumps(out[0] if a.index else out, indent=2))
         return 0 if any(t["ready"] for t in out) else 1
     blocks, any_ready = [], False
     for i, o in picks:
-        text, ready = render(o, i, len(orders), cfg, risk, state, today)
+        text, ready = render(o, i, len(orders), cfg, risk, state, today, now)
         blocks.append(text)
         any_ready = any_ready or ready
     print("\n\n".join(blocks))
@@ -500,7 +545,7 @@ def cmd_show(a):
 def cmd_approve(a):
     orders, cfg, risk, state, today, now = _load(a)
     order = _pick(orders, a.index)
-    ready, label, rv = status_of(order, risk, state, today)
+    ready, label, rv = status_of(order, risk, state, today, now, cfg)
     if not ready:
         raise TicketError("order %d is not ready: %s" % (a.index, label))
     ok, why = parse_yes(a.reply, order, [o.get("symbol", "") for o in orders])

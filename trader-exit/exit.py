@@ -50,6 +50,28 @@ import urllib.error
 import urllib.request
 from decimal import Decimal, InvalidOperation, ROUND_FLOOR, ROUND_HALF_UP
 
+
+# >>> schema-version (generated from tools/schema_block.py by tools/sync_calendar.py; edit it there, not here)
+# The files the skills pass to each other carry a top-level "schema" number (see SCHEMAS.md).
+# A file without the key is version 1 (older files). A newer or malformed number is refused.
+SCHEMA_VERSION = 1
+
+
+def schema_problem(doc, what):
+    """None when this tool may read doc, else a message naming `what` (the file) to show the user."""
+    if not isinstance(doc, dict) or "schema" not in doc:
+        return None
+    v = doc["schema"]
+    if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+        return ("%s has \"schema\": %s, which is not a whole number from 1 up. Not guessing what it "
+                "means: fix or remove that key (this tool writes schema %d)." % (what, json.dumps(v), SCHEMA_VERSION))
+    if v > SCHEMA_VERSION:
+        return ("%s is schema %d, but this tool only knows schema %d (the file was written by a newer "
+                "day-trader-skill). Update the plugin before using this file; not guessing at a newer format."
+                % (what, v, SCHEMA_VERSION))
+    return None
+# <<< schema-version
+
 UA = "Mozilla/5.0 (compatible; day-trader-skill/2.0; +https://github.com/Jakeschincariol/day-trader-skill)"
 BACKOFF = 5.0
 HOSTS = ("query2", "query1")
@@ -61,33 +83,89 @@ CENT = Decimal("0.01")
 EPOCH = datetime.datetime(1970, 1, 1)
 NOTE = "A stop is a plan, not a guarantee: a gap or a fast market can fill past it."
 
-NYSE_HOLIDAYS = {
-    "2026-01-01": "New Year's Day",
-    "2026-01-19": "Martin Luther King, Jr. Day",
-    "2026-02-16": "Washington's Birthday",
-    "2026-04-03": "Good Friday",
-    "2026-05-25": "Memorial Day",
-    "2026-06-19": "Juneteenth National Independence Day",
-    "2026-07-03": "Independence Day (observed)",
-    "2026-09-07": "Labor Day",
-    "2026-11-26": "Thanksgiving Day",
-    "2026-12-25": "Christmas Day",
-    "2027-01-01": "New Year's Day",
-    "2027-01-18": "Martin Luther King, Jr. Day",
-    "2027-02-15": "Washington's Birthday",
-    "2027-03-26": "Good Friday",
-    "2027-05-31": "Memorial Day",
-    "2027-06-18": "Juneteenth National Independence Day (observed)",
-    "2027-07-05": "Independence Day (observed)",
-    "2027-09-06": "Labor Day",
-    "2027-11-25": "Thanksgiving Day",
-    "2027-12-24": "Christmas Day (observed)",
+# >>> nyse-calendar (generated from tools/calendar_block.py by tools/sync_calendar.py; edit it there, not here)
+CALENDAR_FIRST_YEAR = 2022  # the market has closed for Juneteenth since 2022
+CALENDAR_LAST_YEAR = 2030   # years past the published calendars are rule-derived; extend with care
+CALENDAR_YEARS = tuple(range(CALENDAR_FIRST_YEAR, CALENDAR_LAST_YEAR + 1))
+# One-off closures no rule can predict (days of mourning, storms). Add a line when NYSE announces one.
+NYSE_EXTRA_CLOSURES = {
+    "2025-01-09": "National Day of Mourning (President Carter)",
 }
-NYSE_EARLY_CLOSE = {  # 1:00 p.m. ET
-    "2026-11-27": "day after Thanksgiving",
-    "2026-12-24": "Christmas Eve",
-    "2027-11-26": "day after Thanksgiving",
-}
+
+
+def _easter(year):
+    a, b, c = year % 19, year // 100, year % 100
+    d, e = b // 4, b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    x = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * x) // 451
+    month = (h + x - 7 * m + 114) // 31
+    day = (h + x - 7 * m + 114) % 31 + 1
+    return datetime.date(year, month, day)
+
+
+def _nth_weekday(year, month, weekday, n):
+    d = datetime.date(year, month, 1)
+    d += datetime.timedelta(days=(weekday - d.weekday()) % 7)
+    return d + datetime.timedelta(weeks=n - 1)
+
+
+def _last_weekday(year, month, weekday):
+    d = datetime.date(year + (month == 12), month % 12 + 1, 1) - datetime.timedelta(days=1)
+    return d - datetime.timedelta(days=(d.weekday() - weekday) % 7)
+
+
+def _observed(d, name, new_year=False):
+    """(date, label) with the NYSE weekend rule: Saturday is taken on Friday, Sunday on Monday.
+    New Year's Day on a Saturday is not moved, so that Friday is a trading day (returns None)."""
+    if d.weekday() == 5:
+        if new_year:
+            return None
+        return d - datetime.timedelta(days=1), name + " (observed)"
+    if d.weekday() == 6:
+        return d + datetime.timedelta(days=1), name + " (observed)"
+    return d, name
+
+
+def nyse_holidays(year):
+    """{"YYYY-MM-DD": name} for the ten regular NYSE holidays of one year."""
+    rows = [
+        _observed(datetime.date(year, 1, 1), "New Year's Day", True),
+        (_nth_weekday(year, 1, 0, 3), "Martin Luther King, Jr. Day"),
+        (_nth_weekday(year, 2, 0, 3), "Washington's Birthday"),
+        (_easter(year) - datetime.timedelta(days=2), "Good Friday"),
+        (_last_weekday(year, 5, 0), "Memorial Day"),
+        _observed(datetime.date(year, 6, 19), "Juneteenth National Independence Day"),
+        _observed(datetime.date(year, 7, 4), "Independence Day"),
+        (_nth_weekday(year, 9, 0, 1), "Labor Day"),
+        (_nth_weekday(year, 11, 3, 4), "Thanksgiving Day"),
+        _observed(datetime.date(year, 12, 25), "Christmas Day"),
+    ]
+    return {r[0].isoformat(): r[1] for r in rows if r}
+
+
+def nyse_early_closes(year):
+    """{"YYYY-MM-DD": name} for the 1:00 p.m. ET closes of one year."""
+    out = {}
+    thanks = _nth_weekday(year, 11, 3, 4)
+    out[(thanks + datetime.timedelta(days=1)).isoformat()] = "day after Thanksgiving"
+    if datetime.date(year, 7, 3).weekday() < 5 and datetime.date(year, 7, 4).weekday() < 5:
+        out[datetime.date(year, 7, 3).isoformat()] = "day before Independence Day"
+    if datetime.date(year, 12, 24).weekday() < 5 and datetime.date(year, 12, 25).weekday() < 5:
+        out[datetime.date(year, 12, 24).isoformat()] = "Christmas Eve"
+    return out
+
+
+NYSE_HOLIDAYS = {}
+NYSE_EARLY_CLOSE = {}  # 1:00 p.m. ET
+for _year in CALENDAR_YEARS:
+    NYSE_HOLIDAYS.update(nyse_holidays(_year))
+    NYSE_EARLY_CLOSE.update(nyse_early_closes(_year))
+NYSE_HOLIDAYS.update(NYSE_EXTRA_CLOSURES)
+# <<< nyse-calendar
 OPEN = datetime.time(9, 30)
 CLOSE = datetime.time(16, 0)
 EARLY = datetime.time(13, 0)
@@ -487,9 +565,13 @@ def read_json(path, what):
         raise PlanError("no %s at %s" % (what, path))
     try:
         with open(path, encoding="utf-8") as fh:
-            return json.load(fh)
+            doc = json.load(fh)
     except ValueError as e:
         raise PlanError("%s is not valid JSON: %s" % (path, e))
+    problem = schema_problem(doc, path)
+    if problem:
+        raise PlanError(problem)
+    return doc
 
 
 def read_config(path):
@@ -597,7 +679,7 @@ def build_plan(a, now_utc):
     if info["or_high"] is not None and info["or_low"] is not None:
         orr = {"high": float(cents(info["or_high"])), "low": float(cents(info["or_low"])),
                "minutes": int(info["or_minutes"] or 15)}
-    plan = {"created_by": "trader-exit", "symbol": info["symbol"], "side": "buy", "date": day.isoformat(),
+    plan = {"schema": SCHEMA_VERSION, "created_by": "trader-exit", "symbol": info["symbol"], "side": "buy", "date": day.isoformat(),
             "setup": info["setup"], "entry": float(c["entry"]),
             "entry_time": ampm(entry_time) if entry_time else None,
             "entry_bar": info["entry_bar"], "interval": info["interval"], "opening_range": orr,
