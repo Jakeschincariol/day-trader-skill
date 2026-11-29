@@ -105,8 +105,9 @@ An example, the trade in the reel: Tesla, Monday October 19 2026, real data.
    previous 59 sessions (seed 19, so anyone can repeat it): target first
    29.4 %, stop first 25.5 %, still open at the close 45.1 %. It also re-ran
    the same rule on those 59 real sessions: it fired 33 times, 13 hit the
-   target, 15 the stop, 5 neither. Its verdict: close to a coin flip. That is
-   the point of looking before you risk a dollar.
+   target, 15 the stop, 5 neither. Its verdict: inconclusive, the past
+   sessions cannot tell this apart from break-even (a coin flip, at best).
+   That is the point of looking before you risk a dollar.
 6. **`/trader-budget`** with a $5,000 account and a $50 max loss per trade:
    50 / 5.86 = 8 shares ($2,913.44). If the stop fills at 358.32, the loss is
    $46.88. It writes one bracket order: buy 8 TSLA, stop-loss 358.32,

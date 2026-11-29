@@ -80,6 +80,17 @@ bars), `--offline FILE` (a saved Yahoo chart JSON, `.json` or `.json.gz`),
    more: "Strongly toward" one of them. So a 2R plan with target first
    24.1 % and stop first 50.5 % is close to break-even (it needs 33 % of
    the 74.6 % that hit a side, and got 32 %), not a loser.
+   **But first the sampling error.** 10,000 replays built from 59 past
+   days are still only 59 days of evidence. The tool puts a 95 % Wilson
+   interval on the target's share with n = the number of past sessions in
+   the pool (never the 10,000 replays). When that interval covers
+   break-even, the verdict reads, word for word, "Inconclusive: the past
+   sessions cannot tell this apart from break-even." followed by the share,
+   n and the interval, and the lean wording above moves to the next line as
+   "For information only: ...". Expect most real plans to read
+   inconclusive: 20 to 60 past sessions can rarely tell a few points of
+   edge from none. The history line carries its own interval (n = its
+   target plus stop trades).
 6. **Below the verdict**, when it applies: a line when more than 40 % of the
    replays hit neither (the price at `--until` decides those), and the
    average R when its sign goes against the lean. Those can only point the
@@ -105,8 +116,10 @@ grid). A live in-progress bar is never used.
 3. Tell the user, in this order: the four odds, the median and the 5 to 95
    range of the price at the close, the average R, the history line, then the
    verdict line and any line under it exactly as printed. Say the seed.
-4. If the verdict is a coin flip or close to break-even, say so plainly. Do
-   not dress it up. If the history and the replays disagree, say that too.
+4. If the verdict is inconclusive, a coin flip or close to break-even, say so
+   plainly. Do not dress it up. An inconclusive verdict means the data cannot
+   tell this plan from break-even: never present the "For information only"
+   lean as the answer. If the history and the replays disagree, say that too.
 5. Say once that this is built from the last 60 days and is not a prediction.
    Earnings, news and halts can do things those 60 days never did. Check
    `/trader-news` for the stock before going on.
@@ -126,20 +139,24 @@ The 10:10 bar closes above it: entry 364.18 at 10:15 AM (bar 8), stop 358.32
   green          51.7 %   target first, or above the entry at 4:00 PM
   Price at 4:00 PM: median 364.36, 90 % of replays between 355.54 and 373.54.
   Average R: +0.034
+  Target's share of the replays that hit one side: 53.6 %, 95 % interval 41.0 % to 65.7 % over n = 59 past sessions (break-even 50.0 %).
 History: the same rule on each of those 59 real sessions fired 33 times:
-13 target, 15 stop, 5 neither. Average R -0.062.
-Close to a coin flip: target first 29.4 % vs stop first 25.5 %.
+13 target, 15 stop, 5 neither. Average R -0.062. Target share 46.4 % of 28, 95 % interval 29.5 % to 64.2 %.
+Inconclusive: the past sessions cannot tell this apart from break-even. The target came first in 53.6 % of the replays that hit one side; 59 past sessions give a 95 % interval of 41.0 % to 65.7 %, and break-even is 50.0 %.
+For information only: Close to a coin flip: target first 29.4 % vs stop first 25.5 %.
 45.1 % of the replays hit neither by 4:00 PM; the price at 4:00 PM decides those.
 ```
 
 At 1R the target has to come first in half of the replays that hit one
-side. It did in 53.6 %. The replays came out close to a coin flip, and the
-real history was slightly worse than even. That is the honest answer for this setup, and it is what
+side. It did in 53.6 %, but 59 past sessions cannot tell 53.6 % from 50 %:
+the interval runs from 41 % to 66 %. The real history (13 target, 15 stop)
+cannot either. That is the honest answer for this setup, and it is what
 the user should hear before `/trader-budget` sizes 8 shares.
 
 ## Rules
 
-- Every number comes from the run. Never round a coin flip up into an edge.
+- Every number comes from the run. Never round a coin flip up into an edge,
+  and never read an inconclusive verdict as a lean.
 - The verdict line and the lines under it are printed by the tool. Repeat
   them, do not rewrite them. Never judge a 2R or 3R plan by target first vs
   stop first alone: the verdict already weighs the target's R.

@@ -37,6 +37,10 @@ SIM_TRADES = "0058bef72b0dcdee"
 SIM_HIST = {"lo": 351.75, "hi": 377.39,
             "bins": [107, 109, 128, 199, 252, 331, 465, 571, 689, 694, 757, 811, 761, 732, 686, 558, 503, 452,
                      327, 244, 160, 125, 102, 78]}
+REEL_VERDICT = ("Inconclusive: the past sessions cannot tell this apart from break-even. The target came "
+                "first in 53.6 % of the replays that hit one side; 59 past sessions give a 95 % interval of "
+                "41.0 % to 65.7 %, and break-even is 50.0 %.")
+REEL_LEAN = "Close to a coin flip: target first 29.4 % vs stop first 25.5 %."
 
 
 def sha(x):
@@ -121,13 +125,37 @@ class Reel(unittest.TestCase):
         self.assertEqual((first["date"], first["entry"], first["stop"], first["target"], first["outcome"]),
                          ("2026-07-28", 307.97, 304.89, 311.05, "target"))
 
-    def test_the_verdict_says_coin_flip(self):
-        self.assertEqual(self.doc["verdict"], "Close to a coin flip: target first 29.4 % vs stop first 25.5 %.")
-        # 1R breaks even at 50 % of the replays that hit one side; the reel's target got 53.6 %
+    def test_the_verdict_is_inconclusive(self):
+        # 1R breaks even at 50 % of the replays that hit one side; the reel's target got 53.6 %, but over
+        # only 59 past sessions the 95 % Wilson interval runs 41.0 % to 65.7 %: break-even is inside it
+        self.assertEqual(self.doc["verdict"], REEL_VERDICT)
+        self.assertTrue(self.doc["inconclusive"])
         gap, share, even = tm.lean(self.doc["mc"])
         self.assertEqual((round(share, 3), even), (0.536, 0.5))
         self.assertEqual(self.doc["verdict_notes"],
-                         ["45.1 % of the replays hit neither by 4:00 PM; the price at 4:00 PM decides those."])
+                         ["For information only: " + REEL_LEAN,
+                          "45.1 % of the replays hit neither by 4:00 PM; the price at 4:00 PM decides those."])
+        m = self.doc["mc"]
+        self.assertEqual((m["n_sessions"], m["target_share"], m["target_share_ci95"], m["break_even_share"]),
+                         (59, 0.5355, [0.41, 0.6567], 0.5))
+
+    def test_the_interval_uses_sessions_not_replays(self):
+        # the same odds from 10,000 replays of 59 sessions and of 5,000 sessions: only n changes the interval
+        mc = {"p_target": 0.2938, "p_stop": 0.2548, "r_at_target": 1.0, "replays": 10000}
+        self.assertTrue(tm.verdict(dict(mc, pool_sessions=59)).startswith(tm.INCONCLUSIVE))
+        self.assertTrue(tm.verdict(dict(mc, pool_sessions=5000)).startswith("Close to a coin flip"))
+        lo, hi = tm.wilson(0.5, 100)
+        self.assertEqual((round(lo, 4), round(hi, 4)), (0.4038, 0.5962))
+        self.assertIsNone(tm.wilson(0.5, 0))
+        # a lopsided share stays conclusive even over 59 sessions
+        self.assertTrue(tm.verdict({"p_target": 0.10, "p_stop": 0.60, "pool_sessions": 59}).startswith(
+            "Strongly toward the stop"))
+
+    def test_the_history_interval(self):
+        # 13 target vs 15 stop: 46.4 % of 28 trades, and the interval covers 50 % by a wide margin
+        h = self.doc["history"]
+        self.assertEqual((h["target_share"], h["target_share_ci95"]), (0.4643, [0.2953, 0.6419]))
+        self.assertIn("Target share 46.4 % of 28, 95 % interval 29.5 % to 64.2 %.", "\n".join(tm.report(self.doc)))
 
     def test_bands_start_at_the_entry(self):
         m = self.doc["mc"]
@@ -150,8 +178,9 @@ class Reel(unittest.TestCase):
                      "target first   29.4 %", "stop first     25.5 %", "neither        45.1 %   still open at 4:00 PM",
                      "green          51.7 %", "median 364.36, 90 % of replays between 355.54 and 373.54",
                      "Average R: +0.034", "fired 33 times: 13 target, 15 stop, 5 neither. Average R -0.062",
-                     "Close to a coin flip: target first 29.4 % vs stop first 25.5 %.\n45.1 % of the replays "
-                     "hit neither by 4:00 PM; the price at 4:00 PM decides those.", "not a prediction", "--seed 19"):
+                     REEL_VERDICT + "\nFor information only: " + REEL_LEAN + "\n45.1 % of the replays "
+                     "hit neither by 4:00 PM; the price at 4:00 PM decides those.", "not a prediction", "--seed 19",
+                     "95 % interval 41.0 % to 65.7 % over n = 59 past sessions (break-even 50.0 %)"):
             self.assertIn(line, text)
         for word in ("profit", "P&L", "guarantee", "real time", "tick by tick"):
             self.assertNotIn(word, text)
@@ -424,10 +453,12 @@ class Plans(unittest.TestCase):
         doc = machine(plan(stop=362.0, target=368.54, stop_rule="pct"))
         m = doc["mc"]
         self.assertEqual((m["r_at_target"], m["p_target"], m["p_stop"], m["avg_R"]), (2.0, 0.3345, 0.6238, 0.068))
-        self.assertEqual(doc["verdict"], "Close to break-even: at 2R the target has to come first in 33 % of the "
-                                         "replays that hit one side; it did in 35 % (target first 33.5 % vs stop "
-                                         "first 62.4 %).")
-        self.assertEqual(doc["verdict_notes"], [])
+        self.assertEqual(doc["verdict"], tm.INCONCLUSIVE + ". The target came first in 34.9 % of the replays that "
+                                         "hit one side; 59 past sessions give a 95 % interval of 24.0 % to 47.6 %, "
+                                         "and break-even is 33.3 %.")
+        self.assertEqual(doc["verdict_notes"], [
+            "For information only: Close to break-even: at 2R the target has to come first in 33 % of the "
+            "replays that hit one side; it did in 35 % (target first 33.5 % vs stop first 62.4 %)."])
 
     def test_2r_on_the_fixture_a_clear_lean(self):
         # the reel's entry and stop with a 2R target 375.90: the target first only 4.0 % vs stop first 25.6 %
@@ -530,7 +561,7 @@ class Cli(unittest.TestCase):
         code, text, err = run(["run", "--plan", self.plan, "--offline", TSLA, "--now", NOW, "--write", self.out])
         self.assertEqual(code, 0, err)
         self.assertIn("target first   29.4 %", text)
-        self.assertIn("Close to a coin flip: target first 29.4 % vs stop first 25.5 %.", text)
+        self.assertIn(REEL_VERDICT + "\nFor information only: " + REEL_LEAN, text)
         self.assertIn("Wrote %s." % self.out, text)
         self.assertIn("/trader-budget", text)
         with open(self.out) as fh:
@@ -549,7 +580,8 @@ class Cli(unittest.TestCase):
         doc = json.loads(text)
         self.assertEqual(doc["mc"]["p_stop"], 0.2548)
         self.assertNotIn("sample_paths", doc["mc"])
-        self.assertEqual(doc["verdict"][:20], "Close to a coin flip")
+        self.assertEqual(doc["verdict"], REEL_VERDICT)
+        self.assertEqual((doc["mc"]["n_sessions"], doc["mc"]["target_share_ci95"]), (59, [0.41, 0.6567]))
         self.assertFalse(os.path.exists(self.out))
 
     def test_the_plan_as_flags_matches_the_file(self):
@@ -604,7 +636,7 @@ class Cli(unittest.TestCase):
         self.assertTrue(any(l.startswith("   364.18 |*") and l.endswith("  entry") for l in lines))
         self.assertIn("10:15", text)
         self.assertIn("4:00", text)
-        self.assertEqual(lines[-2:], ["Close to a coin flip: target first 29.4 % vs stop first 25.5 %.",
+        self.assertEqual(lines[-3:], [REEL_VERDICT, "For information only: " + REEL_LEAN,
                                       "45.1 % of the replays hit neither by 4:00 PM; the price at 4:00 PM decides those."])
         code, again, _ = run(["chart", "--plan", self.plan, "--offline", TSLA, "--now", NOW])
         self.assertEqual(again, text)

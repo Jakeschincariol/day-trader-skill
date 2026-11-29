@@ -47,6 +47,13 @@ that breaks even at the plan's target R: 1 / (1 + R), so 50 % at 1R and 33 % at
   less than 5 points    "Close to a coin flip" (1R) / "Close to break-even" (other R)
   5 to 15 points        "Leans toward the target" / "Leans toward the stop"
   15 points or more     "Strongly toward the target" / "Strongly toward the stop"
+First, though, the sampling error. 10,000 replays built from 59 past days are
+still 59 days of evidence, so the 95 % Wilson interval on the target's share
+(z = 1.96) uses n = the number of past sessions in the pool, never the replay
+count. When that interval covers the break-even share, the verdict reads
+  "Inconclusive: the past sessions cannot tell this apart from break-even. ..."
+and the lean wording above is printed under it as "For information only: ...".
+The history's target share gets its own Wilson interval, n = target + stop.
 Below it: a note when more than 40 % of the replays hit neither (the price at
 --until decides those), and the average R when its sign goes against the lean.
 
@@ -628,6 +635,22 @@ def _until12(mc):
     return clock12(int(t[:2]) * 60 + int(t[3:]))
 
 
+Z95 = 1.96           # two-sided 95 % normal quantile for the Wilson interval
+INCONCLUSIVE = "Inconclusive: the past sessions cannot tell this apart from break-even"
+
+
+def wilson(share, n, z=Z95):
+    """Wilson score interval (lo, hi) for a share observed over n independent trials.
+    None when n is 0. share may come from more draws than n (the replays): only n counts."""
+    if not n:
+        return None
+    n = float(n)
+    z2 = z * z
+    mid = (share + z2 / (2 * n)) / (1 + z2 / n)
+    half = z * math.sqrt(share * (1 - share) / n + z2 / (4 * n * n)) / (1 + z2 / n)
+    return max(0.0, mid - half), min(1.0, mid + half)
+
+
 def lean(mc):
     """(gap, share, break_even): the target's share of the replays that hit one side,
     minus the share that breaks even at the target's R. None when nothing hit a side."""
@@ -639,14 +662,43 @@ def lean(mc):
     return share - even, share, even
 
 
+def share_interval(mc):
+    """(lo, hi, n) of the target's share, n = the past sessions the replays were built
+    from (never the replay count: 10,000 replays of 59 days are still 59 days of
+    evidence). None when mc carries no pool_sessions or nothing hit a side."""
+    lv, n = lean(mc), mc.get("pool_sessions")
+    if lv is None or not n:
+        return None
+    lo, hi = wilson(lv[1], n)
+    return lo, hi, n
+
+
+def inconclusive(mc):
+    """True when the interval on the target's share covers the break-even share."""
+    ci, lv = share_interval(mc), lean(mc)
+    return bool(ci and ci[0] <= lv[2] <= ci[1])
+
+
 def verdict(mc):
-    """One line from the numbers, see the docstring for the thresholds."""
-    pt, ps = mc["p_target"], mc["p_stop"]
+    """One line from the numbers, see the docstring for the thresholds. When the
+    interval on the target's share covers break-even, the head is INCONCLUSIVE and
+    the lean wording moves under it (verdict_notes), as information only."""
     lv = lean(mc)
     if lv is None:
         return "No replay reached the target or the stop by %s: the price at %s decides every one." % (
             _until12(mc), _until12(mc))
-    d, share, even = lv
+    if inconclusive(mc):
+        lo, hi, n = share_interval(mc)
+        return ("%s. The target came first in %.1f %% of the replays that hit one side; %d past sessions give "
+                "a 95 %% interval of %.1f %% to %.1f %%, and break-even is %.1f %%."
+                % (INCONCLUSIVE, 100 * lv[1], n, 100 * lo, 100 * hi, 100 * lv[2]))
+    return lean_line(mc)
+
+
+def lean_line(mc):
+    """The lean wording alone (no interval), from the 5 and 15 point cutoffs."""
+    pt, ps = mc["p_target"], mc["p_stop"]
+    d, share, even = lean(mc)
     r = mc.get("r_at_target") or 1.0
     one_r = abs(r - 1.0) < 0.005
     if abs(d) < COIN_FLIP:
@@ -665,6 +717,8 @@ def verdict(mc):
 def verdict_notes(mc):
     """The lines printed right below the verdict, so nothing reads as one-sided."""
     notes = []
+    if inconclusive(mc):
+        notes.append("For information only: " + lean_line(mc))
     pn = mc.get("p_neither", 0)
     if pn > MANY_NEITHER and lean(mc) is not None:
         notes.append("%.1f %% of the replays hit neither by %s; the price at %s decides those."
@@ -674,6 +728,26 @@ def verdict_notes(mc):
     if lv and abs(lv[0]) >= COIN_FLIP and avg is not None and avg != 0 and (avg > 0) != (lv[0] > 0):
         notes.append("Average R is %+.3f all the same: the replays that hit neither pull it the other way." % avg)
     return notes
+
+
+def interval_fields(mc):
+    """The JSON fields of the verdict's interval: n_sessions, target_share, the 95 %
+    Wilson interval on it (n = past sessions) and the break-even share."""
+    lv, ci = lean(mc), share_interval(mc)
+    return {"n_sessions": mc.get("pool_sessions"),
+            "target_share": round(lv[1], 4) if lv else None,
+            "target_share_ci95": [round(ci[0], 4), round(ci[1], 4)] if ci else None,
+            "break_even_share": round(lv[2], 4) if lv else None}
+
+
+def history_interval(h):
+    """The 95 % Wilson interval on the history's target share, n = target + stop trades."""
+    n = h.get("target", 0) + h.get("stop", 0)
+    if not n:
+        return {"target_share": None, "target_share_ci95": None}
+    share = h["target"] / float(n)
+    lo, hi = wilson(share, n)
+    return {"target_share": round(share, 4), "target_share_ci95": [round(lo, 4), round(hi, 4)]}
 
 
 def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=None, source="yahoo"):
@@ -725,11 +799,13 @@ def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=No
     mc = dict(mc, until=clock24(until_min), pool_sessions=len(sessions), pool_from=sessions[0][0],
               pool_to=sessions[-1][0],
               band_times=[clock24(OPEN_MIN + 5 * (j + 1)) for j in range(k, last + 1)])
+    mc.update(interval_fields(mc))
     rule = resolve_rule(plan, entry_day)
     plan_out = {kk: v for kk, v in plan.items() if v is not None}
     if rule:
         plan_out["stop_rule"] = rule["stop_rule"]
         history = history_replay(sessions, rule, last, plan["side"])
+        history.update(history_interval(history))
     else:
         history = {"sessions": len(sessions), "triggered": 0, "rule": None, "trades": [],
                    "note": "skipped: the history replay knows the opening-range breakout (orb) only, "
@@ -747,6 +823,7 @@ def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=No
         "history": history,
         "verdict": verdict(mc),
         "verdict_notes": verdict_notes(mc),
+        "inconclusive": inconclusive(mc),
         "warnings": warn,
         "note": ("A simulation built from %s's own last %d full sessions. It is not a prediction: earnings, "
                  "news and halts can do things those sessions never did. Same seed, same numbers." % (sym, len(sessions))),
@@ -784,8 +861,17 @@ def report(doc):
         % (until, m["median_close"], m["p5_close"], m["p95_close"]),
         "  Average R: %+.3f (R = the %.2f risk: %sR at the target, -1R at the stop)."
         % (m["avg_R"], p["risk_per_share"], ("+%g" % m["r_at_target"]), ),
-        "",
     ]
+    ci = share_interval(m)
+    if ci:
+        lv = lean(m)
+        lines.append("  Target's share of the replays that hit one side: %s, 95 %% interval %s to %s over n = %d past "
+                     "sessions (break-even %s)." % (pc(lv[1]), pc(ci[0]), pc(ci[1]), ci[2], pc(lv[2])))
+    lines.append("")
+    hist_ci = ""
+    if h.get("target_share_ci95"):
+        hist_ci = " Target share %s of %d, 95 %% interval %s to %s." % (
+            pc(h["target_share"]), h["target"] + h["stop"], pc(h["target_share_ci95"][0]), pc(h["target_share_ci95"][1]))
     if h.get("rule"):
         ru = h["rule"]
         stop_words = {"or_mid": "opening-range midpoint", "or_low": "opening-range low",
@@ -793,9 +879,9 @@ def report(doc):
                                                            "%.2f %% from the entry" % ru.get("stop_pct", 0))
         if h["triggered"]:
             lines.append("History: the same rule (%d-min opening range, stop at the %s, %gR target) on each of "
-                         "those %d real sessions fired %d times: %d target, %d stop, %d neither. Average R %+.3f."
+                         "those %d real sessions fired %d times: %d target, %d stop, %d neither. Average R %+.3f.%s"
                          % (ru["or_minutes"], stop_words, ru["target_r"], h["sessions"], h["triggered"],
-                            h["target"], h["stop"], h["close"], h["avg_R"]))
+                            h["target"], h["stop"], h["close"], h["avg_R"], hist_ci))
         else:
             lines.append("History: the same rule never fired in those %d sessions." % h["sessions"])
     else:
