@@ -15,3 +15,7 @@ india_market/full_test_log.txt
 
 # Date-stamped generated watchlists
 india_market/*_daily_watchlist_*.json
+
+# Local SQLite historical databases
+india_market/*.sqlite3*
+india_market/*.db*
