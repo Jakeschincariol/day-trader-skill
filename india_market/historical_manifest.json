@@ -1,0 +1,16 @@
+﻿{
+  "version": 1,
+  "top": 20,
+  "sessions": [
+    {
+      "trade_date": "2026-11-26",
+      "nse_csv": "nse_bhavcopy_raw_20261126.csv",
+      "bse_csv": "bse_bhavcopy_20261126.csv"
+    },
+    {
+      "trade_date": "2026-11-27",
+      "nse_csv": "nse_bhavcopy_raw.csv",
+      "bse_csv": "bse_bhavcopy_20261127.csv"
+    }
+  ]
+}
