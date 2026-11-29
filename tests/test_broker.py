@@ -67,6 +67,15 @@ class ExplicitYes(unittest.TestCase):
             self.assertFalse(self.yes(r, o, ["TSLA", "AAPL"]), r)
 
 
+class WrongTickerYes(unittest.TestCase):
+    def test_single_order_batch_still_rejects_another_ticker(self):
+        o = tsla()
+        for r in ("yes NVDA", "yes AAPL", "YES NVDA please", "yes BRK.B"):
+            self.assertFalse(ticket.parse_yes(r, o, ["TSLA"])[0], r)
+        for r in ("yes", "YES", "Yes.", "yes TSLA", "yes 8 TSLA", "yes $370.04 USD"):
+            self.assertTrue(ticket.parse_yes(r, o, ["TSLA"])[0], r)
+
+
 class TicketShape(unittest.TestCase):
     def test_tool_input_is_the_alpaca_call(self):
         o = dict(AAPL, why="from a list")
@@ -139,6 +148,23 @@ class Flow(unittest.TestCase):
         code, _, err = run(self.args("approve", "--index", "1", "--reply", "yes"))
         self.assertEqual(code, 1)
         self.assertIn("not ready", err)
+
+    def test_a_stale_pass_is_not_ready(self):
+        self.assertEqual(self.run_risk(), 0)                      # PASS at 10:15
+        code, text, _ = run(self.args("show", "--index", "1", now="2026-10-19 10:30"))
+        self.assertEqual(code, 0)                                 # 15 minutes: still fresh
+        self.assertIn("READY: trader-risk PASS", text)
+        code, text, _ = run(self.args("show", "--index", "1", now="2026-10-19 10:31"))
+        self.assertEqual(code, 1)
+        self.assertIn("NOT READY", text)
+        self.assertIn("16 minutes old", text)
+        code, _, err = run(self.args("approve", "--index", "1", "--reply", "yes", now="2026-10-19 15:45"))
+        self.assertEqual(code, 1)
+        self.assertIn("minutes old", err)
+        self.assertFalse(os.path.exists(self.state))
+        self.assertEqual(self.run_risk(now="2026-10-19 10:31"), 0)  # re-run: fresh again
+        code, text, _ = run(self.args("show", "--index", "1", now="2026-10-19 10:31"))
+        self.assertEqual(code, 0)
 
     def test_the_full_two_yes_flow(self):
         self.assertEqual(self.run_risk(), 0)
