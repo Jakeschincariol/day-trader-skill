@@ -14,17 +14,41 @@ session in the data.
     python3 timemachine.py chart                        # ASCII fan chart of the replays
     python3 timemachine.py chart --from trader/timemachine.json
 
-How the replays work (the reel's sim.py, same algorithm, same random draws):
+How the replays work:
   1. Fetch 60 days of 5-minute bars (Yahoo v8 chart, range=60d interval=5m;
      one request). Keep only FULL sessions before the plan's date: 78 bars,
      9:30 to 4:00 New York time. Half days, gaps and today are left out.
-  2. The pool: for every bar slot 1..77 of the day, each past session's bar as
-     ratios to the previous bar's close: (open, high, low, close) / prev close.
-  3. One replay starts at the entry price and walks the rest of the session.
-     For each bar i it picks a slot j = i + randint(-window, window), kept in
-     1..77, then one past bar from pool[j] (random.choice), and scales it to
-     the current price. The stop is checked before the target in every bar,
-     so a bar that touches both counts as the stop (the conservative call).
+  2. The pool. Every bar becomes ratios to the previous bar's close:
+     (open, high, low, close) / prev close. Then two filters (both skipped,
+     with a note, when they would leave fewer than 20 sessions):
+     outliers (an earnings or news proxy): a session whose largest bar range,
+       (high - low) / prev close, is over 3x the median of every session's
+       largest range is left out (--keep-outliers keeps it);
+     --pool triggered (default): only the sessions where the plan's own entry
+       rule (the history's orb rule, below) fired at or before the plan's
+       entry bar. --pool all keeps every session.
+     The history (6) always runs on every full session.
+  3. One replay starts at the entry price and walks the rest of the session,
+     scaling each drawn bar's ratios to the current price. --method:
+     block (default): the bars come in runs of --block (default 6, 30
+       minutes). Each run is a real stretch of ONE randomly chosen past
+       session (random.randrange) at the same slots shifted by one
+       randint(-window, window), the shift reflected off the slot edges 1 and
+       77 (not clipped). Runs chain by ratios, so the price carries on from the
+       last close. Within a run the stock's own autocorrelation and volatility
+       clustering survive; across runs there are still far more distinct paths
+       than sessions.
+     bar: the reel's sim.py, draw for draw: for each bar i a slot j = i +
+       randint(-window, window) clipped to 1..77, then one past bar from that
+       slot (random.choice). Every bar comes from a different random day, so
+       the day's volatility regime, trend and fat tails average away. With
+       --pool all --keep-outliers --until 16:00 on the reel's plan it gives the
+       reel's numbers bit for bit.
+     day: one random past session's own bars, whole, from the entry bar on.
+       It keeps everything about a real day, but 10,000 replays of N sessions
+       have at most N different outcomes.
+     The stop is checked before the target in every bar, so a bar that
+     touches both counts as the stop (the conservative call).
   4. Outcomes: "target" or "stop" (whichever was touched first), or "neither"
      when the trade is still open at --until (default: the plan's flat_by,
      rounded down to the bar that closes by then and moved up with a 1:00 p.m.
@@ -42,7 +66,8 @@ How the replays work (the reel's sim.py, same algorithm, same random draws):
      target (counted as the stop) and those that gapped through the stop.
   5. The price at --until: median and the 5th to 95th percentile of all
      replays (pct(a, q) = sorted a at index int(q * n)). The fan chart uses a
-     second run of 2,000 paths with the same seed. The histogram has 24 bins
+     second run of 2,000 paths with the same seed (the same draws as the
+     first 2,000 replays). The histogram has 24 bins
      between the 1st and 99th percentile.
   6. History: the plan's own rule (an opening-range breakout with the same
      opening range, stop rule and target R) re-run on every one of those past
@@ -375,21 +400,77 @@ def cost_r(bps, entry, exit_price, risk):
     return bps / 10000.0 * (entry + exit_price) / risk
 
 
-def simulate(pool, entry, stop, target, k, last, replays=10000, seed=19, window=2, side="buy", cost_bps=0.0):
-    """Monte Carlo replays of bars k+1..last. Same draws and order as the reel's sim.py.
-    A stop fills at the worse of the stop and the bar's open (a gap through the stop
-    costs more than 1R); a target fills at the target. cost_bps per side comes off
-    every replay's R."""
+METHODS = ("block", "bar", "day")
+BLOCK = 6            # bars per block in the block bootstrap (30 minutes)
+
+
+def build_ratios(sessions):
+    """Per session, bar i as (o, h, l, c) / bar i-1's close (index 0 unused): the
+    block and day methods take whole runs of bars from one session."""
+    return [[None] + [(D[i]["o"] / D[i - 1]["c"], D[i]["h"] / D[i - 1]["c"], D[i]["l"] / D[i - 1]["c"],
+                       D[i]["c"] / D[i - 1]["c"]) for i in range(1, SESSION_BARS)] for _, D in sessions]
+
+
+def reflect_shift(d, first, end):
+    """Shift d of a block covering slots first..end, reflected back off the slot
+    edges 1 and 77 (no clipping, so the edge slot is not drawn more often)."""
+    lo, hi = 1 - first, SESSION_BARS - 1 - end
+    if d > hi:
+        d = 2 * hi - d
+    if d < lo:
+        d = 2 * lo - d
+    return max(lo, min(hi, d))
+
+
+def drawer(method, pool, k, last, window, block):
+    """f(rng) -> the (o, h, l, c) ratios for bars k+1..last of one replay.
+    bar:   each bar from pool[slot] (build_pool), slot = i +- window clipped to
+           1..77, the reel's sim.py draw for draw.
+    block: runs of `block` bars, each run from one random past session (pool =
+           build_ratios) at the same slots shifted by one +- window draw per run,
+           reflected at the slot edges.
+    day:   one random past session's own bars k+1..last, whole (at most one
+           outcome per past session)."""
+    if method == "bar":
+        def slot(rng, i):
+            return i if window == 0 else min(SESSION_BARS - 1, max(1, i + rng.randint(-window, window)))
+
+        def draw(rng):
+            choice = rng.choice
+            return [choice(pool[slot(rng, i)]) for i in range(k + 1, last + 1)]
+        return draw
+    n_s = len(pool)
+    if method == "day":
+        def draw_day(rng):
+            return pool[rng.randrange(n_s)][k + 1:last + 1]
+        return draw_day
+
+    def draw_block(rng):
+        out, i = [], k + 1
+        while i <= last:
+            end = min(last, i + block - 1)
+            R = pool[rng.randrange(n_s)]
+            d = reflect_shift(rng.randint(-window, window), i, end) if window else 0
+            out.extend(R[i + d:end + d + 1])
+            i = end + 1
+        return out
+    return draw_block
+
+
+def simulate(pool, entry, stop, target, k, last, replays=10000, seed=19, window=2, side="buy", cost_bps=0.0,
+             method="bar", block=BLOCK):
+    """Monte Carlo replays of bars k+1..last, drawn by `method` (see drawer). With
+    method "bar" (and pool = build_pool) the draws and their order are the reel's
+    sim.py. A stop fills at the worse of the stop and the bar's open (a gap through
+    the stop costs more than 1R); a target fills at the target. cost_bps per side
+    comes off every replay's R."""
     long = side == "buy"
     risk = (entry - stop) if long else (stop - entry)
     r_target = round(((target - entry) if long else (entry - target)) / risk, 4)
     fills, gaps, both = [], 0, 0
-
-    def slot(rng, i):
-        return i if window == 0 else min(SESSION_BARS - 1, max(1, i + rng.randint(-window, window)))
+    draw = drawer(method, pool, k, last, window, block)
 
     rng = random.Random(seed)
-    choice = rng.choice
     outcomes, closes, paths = [], [], []
     for n in range(replays):
         p = entry
@@ -397,8 +478,7 @@ def simulate(pool, entry, stop, target, k, last, replays=10000, seed=19, window=
         keep = n < SAMPLE_PATHS
         path = [entry]
         fill = None
-        for i in range(k + 1, last + 1):
-            o, h, l, c = choice(pool[slot(rng, i)])
+        for o, h, l, c in draw(rng):
             hi, lo, cl = p * h, p * l, p * c
             if outcome is None:
                 if long:
@@ -438,16 +518,15 @@ def simulate(pool, entry, stop, target, k, last, replays=10000, seed=19, window=
     srt = sorted(closes)
     # percentile bands per bar for the fan chart: a second run of 2,000 paths, same seed
     rng = random.Random(seed)
-    choice = rng.choice
     allp = []
     for n in range(BAND_PATHS):
         p = entry
         path = [entry]
-        for i in range(k + 1, last + 1):
-            o, h, l, c = choice(pool[slot(rng, i)])
+        for o, h, l, c in draw(rng):
             p = p * c
             path.append(p)
         allp.append(path)
+    distinct = len(set(tuple(round(x, 6) for x in pp) for pp in allp))
     bands = []
     for j in range(last - k + 1):
         col = sorted(pp[j] for pp in allp)
@@ -461,6 +540,8 @@ def simulate(pool, entry, stop, target, k, last, replays=10000, seed=19, window=
             bins[b] += 1
     return {
         "replays": replays, "seed": seed, "window": window, "bars_left": last - k,
+        "method": method, "block": block if method == "block" else None,
+        "distinct_band_paths": distinct,
         "p_target": round(cnt["target"] / replays, 4), "p_stop": round(cnt["stop"] / replays, 4),
         "p_neither": round(cnt["close"] / replays, 4), "p_green": round(green / replays, 4),
         "median_close": round(pct(srt, 0.5), 2), "p5_close": round(pct(srt, 0.05), 2),
@@ -885,6 +966,53 @@ def history_interval(h):
     return {"target_share": round(share, 4), "target_share_ci95": [round(lo, 4), round(hi, 4)]}
 
 
+OUTLIER_X = 3.0      # a session whose largest bar range is over 3x the pool's median largest range
+
+
+def largest_range(D):
+    """A session's largest bar range, relative: (high - low) / the previous close
+    (the first bar: / its own open)."""
+    return max([(D[0]["h"] - D[0]["l"]) / D[0]["o"]] +
+               [(D[i]["h"] - D[i]["l"]) / D[i - 1]["c"] for i in range(1, SESSION_BARS)])
+
+
+def select_pool(sessions, rule, k, last, side, entry_win, pool="triggered", keep_outliers=False):
+    """(the sessions the replays are drawn from, info). First the outlier rule (an
+    earnings or news proxy): leave out a session whose largest bar range is over
+    OUTLIER_X times the median of every session's largest range. Then, with pool
+    "triggered", keep only the sessions where the plan's own entry rule (orb,
+    trigger_bar) fired at or before the plan's entry bar. Either step is skipped,
+    with a note, when it would leave fewer than MIN_SESSIONS."""
+    info = {"pool": pool, "keep_outliers": bool(keep_outliers), "outlier_x": OUTLIER_X,
+            "outliers_left_out": [], "pool_notes": []}
+    use = list(sessions)
+    if not keep_outliers:
+        big = [largest_range(D) for _, D in use]
+        med = statistics.median(big)
+        out = [d for (d, _), b in zip(use, big) if b > OUTLIER_X * med]
+        if out and len(use) - len(out) >= MIN_SESSIONS:
+            info["outliers_left_out"] = out
+            use = [s for s in use if s[0] not in out]
+        elif out:
+            info["pool_notes"].append("kept %d outlier session(s) (%s): leaving them out would leave fewer than %d"
+                                      % (len(out), ", ".join(out), MIN_SESSIONS))
+    if pool == "triggered":
+        if rule is None:
+            info["pool"] = "all"
+            info["pool_notes"].append("pool triggered needs an orb plan; using every full session")
+        else:
+            long = side == "buy"
+            hit = [s for s in use if (lambda kk: kk is not None and kk <= k)(trigger_bar(s[1], rule, last, long,
+                                                                                          entry_win))]
+            if len(hit) >= MIN_SESSIONS:
+                use = hit
+            else:
+                info["pool"] = "all"
+                info["pool_notes"].append("only %d past session(s) triggered by the entry bar, fewer than %d: "
+                                          "using every full session instead" % (len(hit), MIN_SESSIONS))
+    return use, info
+
+
 def flat_by_until(flat_by, end_min, k, warn):
     """The plan's flat_by as the replay's end: the last 5-minute bar closing at or
     before it. On an early close a flat_by at or after the close moves up with the
@@ -903,13 +1031,21 @@ def flat_by_until(flat_by, end_min, k, warn):
 
 
 def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=None, source="yahoo",
-                 cost_bps=0.0, cfg=None):
+                 cost_bps=0.0, cfg=None, method="block", block=BLOCK, pool="triggered", keep_outliers=False):
     """Chart JSON text + a normalized plan -> the timemachine.json document. The
-    replays end at until, else at the plan's flat_by, else at the close."""
+    replays end at until, else at the plan's flat_by, else at the close.
+    method="bar", pool="all", keep_outliers=True, until="16:00" on the reel's plan
+    reproduces the reel's sim.py draw for draw."""
     if not 1 <= replays <= 1000000:
         raise TMError("--replays must be between 1 and 1,000,000")
     if not 0 <= window <= 10:
         raise TMError("--window must be between 0 and 10 bars")
+    if method not in METHODS:
+        raise TMError("--method is block, bar or day, not %r" % method)
+    if not 1 <= int(block) <= SESSION_BARS:
+        raise TMError("--block must be between 1 and %d bars" % SESSION_BARS)
+    if pool not in ("triggered", "all"):
+        raise TMError("--pool is triggered or all, not %r" % pool)
     cost_bps = float(cost_bps or 0)
     if not 0 <= cost_bps <= 500 or math.isnan(cost_bps):
         raise TMError("--cost-bps must be between 0 and 500 (basis points per side)")
@@ -962,14 +1098,15 @@ def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=No
     if len(sessions) < MIN_SESSIONS:
         raise TMError("only %d full session(s) of %s before %s in the data; the time machine needs at least %d"
                       % (len(sessions), sym, plan["date"], MIN_SESSIONS))
-    pool = build_pool(sessions)
-    mc = simulate(pool, plan["entry"], plan["stop"], plan["target"], k, last, replays, seed, window, plan["side"],
-                  cost_bps)
-    mc = dict(mc, until=clock24(until_min), until_from=until_from, pool_sessions=len(sessions), pool_from=sessions[0][0],
-              pool_to=sessions[-1][0],
-              band_times=[clock24(OPEN_MIN + 5 * (j + 1)) for j in range(k, last + 1)])
-    mc.update(interval_fields(mc))
     rule = resolve_rule(plan, entry_day)
+    use, pool_info = select_pool(sessions, rule, k, last, plan["side"], entry_win, pool, keep_outliers)
+    src = build_pool(use) if method == "bar" else build_ratios(use)
+    mc = simulate(src, plan["entry"], plan["stop"], plan["target"], k, last, replays, seed, window, plan["side"],
+                  cost_bps, method, block)
+    mc = dict(mc, until=clock24(until_min), until_from=until_from, pool_sessions=len(use), pool_from=use[0][0],
+              pool_to=use[-1][0], full_sessions=len(sessions),
+              band_times=[clock24(OPEN_MIN + 5 * (j + 1)) for j in range(k, last + 1)], **pool_info)
+    mc.update(interval_fields(mc))
     plan_out = {kk: v for kk, v in plan.items() if v is not None}
     if rule:
         plan_out["stop_rule"] = rule["stop_rule"]
@@ -994,8 +1131,9 @@ def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=No
         "verdict_notes": verdict_notes(mc),
         "inconclusive": inconclusive(mc),
         "warnings": warn,
-        "note": ("A simulation built from %s's own last %d full sessions. It is not a prediction: earnings, "
-                 "news and halts can do things those sessions never did. Same seed, same numbers." % (sym, len(sessions))),
+        "note": ("A simulation built from %s%s's own last %d full sessions. It is not a prediction: earnings, "
+                 "news and halts can do things those sessions never did. Same seed, same numbers."
+                 % ("%d of " % len(use) if len(use) != len(sessions) else "", sym, len(sessions))),
     }
 
 
@@ -1003,6 +1141,36 @@ def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=No
 
 def pc(x):
     return "%.1f %%" % (100.0 * x)
+
+
+def method_line(m, sym):
+    span = "%d full sessions (%s to %s)" % (m["pool_sessions"], m["pool_from"], m["pool_to"])
+    method = m.get("method", "bar")
+    if method == "bar":
+        return ("Method bar: each bar is drawn whole from %s's own 5-min bars at the same time of day (+-%d bars) "
+                "over its last %s, every bar from a different random day." % (sym, m["window"], span))
+    if method == "day":
+        return ("Method day: each replay walks one whole past session of %s from the entry bar on, drawn from %s: "
+                "at most %d different outcomes." % (sym, span, m["pool_sessions"]))
+    return ("Method block: each replay chains runs of %d bars, each run a real stretch of one random past session "
+            "of %s at the same time of day (+-%d bars, reflected at the edges), from %s." % (
+                m["block"], sym, m["window"], span))
+
+
+def pool_lines(m, p):
+    out = []
+    if m.get("pool") == "triggered":
+        out.append("Pool: the %d of %d full sessions where the plan's own rule triggered by %s."
+                   % (m["pool_sessions"], m["full_sessions"], p["entry_time"]))
+    elif m.get("full_sessions") is not None and m["full_sessions"] != m["pool_sessions"]:
+        out.append("Pool: %d of %d full sessions." % (m["pool_sessions"], m["full_sessions"]))
+    if m.get("outliers_left_out"):
+        out.append("Left out %d outlier session(s), largest bar range over %gx the median (an earnings or news "
+                   "proxy, --keep-outliers to keep them): %s." % (len(m["outliers_left_out"]), m["outlier_x"],
+                                                                 ", ".join(m["outliers_left_out"])))
+    for note in m.get("pool_notes") or []:
+        out.append("Note: " + note + ".")
+    return out
 
 
 def report(doc):
@@ -1017,8 +1185,8 @@ def report(doc):
            p["target"], ("%g" % r), p["risk_per_share"]),
         "%s replays of the rest of the session, %s to %s (%d five-minute bars), seed %d."
         % ("{:,}".format(m["replays"]), p["entry_time"], until, m["bars_left"], m["seed"]),
-        "Each bar is drawn whole from %s's own 5-min bars at the same time of day (+-%d bars) over its last "
-        "%d full sessions (%s to %s)." % (p["symbol"], m["window"], m["pool_sessions"], m["pool_from"], m["pool_to"]),
+        method_line(m, p["symbol"]),
+    ] + pool_lines(m, p) + [
         "",
         "  target first   %s" % pc(m["p_target"]),
         "  stop first     %s" % pc(m["p_stop"]),
@@ -1068,11 +1236,11 @@ def report(doc):
             stop_words += ", entries %s to %s" % (clock12(hhmm_min(w0, "w")), clock12(hhmm_min(w1, "w")))
         if h["triggered"]:
             lines.append("History: the same rule (%d-min opening range, stop at the %s, %gR target) on each of "
-                         "those %d real sessions fired %d times: %d target, %d stop, %d neither. Average R %+.3f.%s"
+                         "the %d real full sessions fired %d times: %d target, %d stop, %d neither. Average R %+.3f.%s"
                          % (ru["or_minutes"], stop_words, ru["target_r"], h["sessions"], h["triggered"],
                             h["target"], h["stop"], h["close"], h["avg_R"], hist_ci))
         else:
-            lines.append("History: the same rule never fired in those %d sessions." % h["sessions"])
+            lines.append("History: the same rule never fired in the %d full sessions." % h["sessions"])
     else:
         lines.append("History: " + h.get("note", "skipped."))
     lines += ["", doc["verdict"]] + list(doc.get("verdict_notes") or []) + [""]
@@ -1082,7 +1250,7 @@ def report(doc):
         lines.append("Left out %d short session(s) (half days or gaps): %s."
                      % (len(doc["data"]["short_sessions_left_out"]),
                         ", ".join(x["date"] for x in doc["data"]["short_sessions_left_out"])))
-    lines.append(doc["note"] + " Repeat this run with --seed %d." % m["seed"])
+    lines.append(doc["note"] + " Repeat this run with --seed %d --method %s." % (m["seed"], m.get("method", "bar")))
     return lines
 
 
@@ -1176,7 +1344,8 @@ def compute(a):
         text, source = read_offline(a.offline, plan["symbol"]), "offline"
     else:
         text, source = fetch_chart(plan["symbol"]), "yahoo"
-    return time_machine(text, plan, now, a.replays, a.seed, a.window, a.until, source, cost, cfg)
+    return time_machine(text, plan, now, a.replays, a.seed, a.window, a.until, source, cost, cfg, a.method, a.block,
+                        a.pool, a.keep_outliers)
 
 
 def cmd_run(a):
@@ -1230,6 +1399,14 @@ def main(argv=None):
         p.add_argument("--replays", type=int, default=10000)
         p.add_argument("--seed", type=int, default=19)
         p.add_argument("--window", type=int, default=2, help="draw from the same time of day +- this many bars")
+        p.add_argument("--method", default="block", choices=list(METHODS),
+                       help="block (default): runs of --block bars from one past session each; bar: the reel's "
+                            "bar-by-bar draw; day: one whole past session per replay (at most N outcomes)")
+        p.add_argument("--block", type=int, default=BLOCK, help="bars per block for --method block (default 6)")
+        p.add_argument("--pool", default="triggered", choices=["triggered", "all"],
+                       help="triggered (default): only past sessions where the plan's rule fired by the entry bar")
+        p.add_argument("--keep-outliers", action="store_true",
+                       help="keep sessions whose largest bar range is over 3x the median (earnings or news days)")
         p.add_argument("--until", help="end each replay at this time (default: the plan's flat_by, else the close)")
         p.add_argument("--cost-bps", type=float, default=None,
                        help="commission plus slippage per side, in basis points (default: cost_bps in the "

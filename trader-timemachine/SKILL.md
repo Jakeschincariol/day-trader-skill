@@ -40,7 +40,8 @@ python3 "${CLAUDE_SKILL_DIR}/timemachine.py" chart --from           # ASCII fan 
 ```
 
 Other flags: `--replays N`, `--seed N` (default 19), `--window N` (default 2
-bars), `--cost-bps B` (per side; default `cost_bps` in the config, else 0),
+bars), `--method block|bar|day` (default block), `--block N` (default 6),
+`--pool triggered|all` (default triggered), `--keep-outliers`, `--cost-bps B` (per side; default `cost_bps` in the config, else 0),
 `--config FILE` (default `trader/config.json`, optional), `--offline FILE`
 (a saved Yahoo chart JSON, `.json` or `.json.gz`), `--now "2026-10-19 10:15"`
 (New York time) to pin the clock.
@@ -59,11 +60,31 @@ bars), `--cost-bps B` (per side; default `cost_bps` in the config, else 0),
 1. **The pool.** It keeps only FULL sessions before the plan's date: all 78
    five-minute bars, 9:30 to 4:00 New York time. Half days, gaps and today
    are left out. Every bar becomes four ratios to the bar before it:
-   open, high, low and close over the previous close.
-2. **One replay.** Start at the entry price. For each bar left in the day,
-   pick a past bar from the same time of day (plus or minus 2 bars) at
-   random, and scale it to the current price. Bar by bar, it checks the stop
-   first, then the target. A bar that touches both counts as the stop.
+   open, high, low and close over the previous close. Two filters follow,
+   each skipped with a printed note when it would leave fewer than 20
+   sessions. **Outliers**: a session whose largest bar range is over 3 times
+   the median of every session's largest range (an earnings or news proxy)
+   is left out; `--keep-outliers` keeps it. **`--pool triggered`** (the
+   default): only the past sessions where the plan's own entry rule fired by
+   the plan's entry bar, so the replays come from days that looked like
+   today at the entry. `--pool all` keeps every session. The history (4)
+   always runs on every full session.
+2. **One replay.** Start at the entry price and walk the rest of the day,
+   scaling each past bar to the current price. `--method` picks how:
+   - **block** (the default): the day comes in runs of 6 bars (30 minutes,
+     `--block N`). Each run is a real stretch of one random past session,
+     at the same time of day (plus or minus 2 bars, reflected at the edges
+     of the day), and the runs chain on from the last close. Each run keeps
+     that day's trend, volatility and fat tails, and 10,000 replays are
+     still 10,000 different paths.
+   - **bar**: the original reel method. Every bar comes from a different
+     random past day, so a day's character averages away and the spread is
+     too calm. `--method bar --pool all --keep-outliers --until 16:00`
+     gives the reel's numbers exactly.
+   - **day**: one whole past session from the entry on. Fully real, but
+     10,000 replays of N sessions can only have N different outcomes.
+   Bar by bar, it checks the stop first, then the target. A bar that touches
+   both counts as the stop.
 3. **10,000 replays** give four odds. Target first. Stop first. Neither,
    which means the trade was still open at `--until` (default: the plan's
    flat_by, moved up with a 1:00 PM early close as trader-exit does; with no
@@ -133,8 +154,10 @@ grid). A live in-progress bar is never used.
    time, so "neither" means still open at the time you would get out. Pass
    `--until` only when the user wants another end time.
 3. Tell the user, in this order: the four odds, the median and the 5 to 95
-   range of the price at the close, the average R, the history line, then the
-   verdict line and any line under it exactly as printed. Say the seed.
+   range of the price at the close, the average R, the costs line (say
+   plainly when costs were not modeled), how many past sessions the pool
+   holds, the history line, then the verdict line and any line under it
+   exactly as printed. Say the seed and the method.
 4. If the verdict is inconclusive, a coin flip or close to break-even, say so
    plainly. Do not dress it up. An inconclusive verdict means the data cannot
    tell this plan from break-even: never present the "For information only"
@@ -150,27 +173,39 @@ TSLA, Monday 2026-10-19. The 15-minute opening range is 354.47 to 362.18.
 The 10:10 bar closes above it: entry 364.18 at 10:15 AM (bar 8), stop 358.32
 (the range midpoint, rounded down), target 370.04 (1R, risk 5.86 a share).
 
+The default run on that plan (flat by 3:55 PM), abridged:
+
 ```
-10,000 replays of the rest of the session, 10:15 AM to 4:00 PM (69 five-minute bars), seed 19.
-  target first   29.4 %
-  stop first     25.5 %
-  neither        45.1 %   still open at 4:00 PM
-  green          51.7 %   target first, or above the entry at 4:00 PM
-  Price at 4:00 PM: median 364.36, 90 % of replays between 355.54 and 373.54.
-  Average R: +0.034
-  Target's share of the replays that hit one side: 53.6 %, 95 % interval 41.0 % to 65.7 % over n = 59 past sessions (break-even 50.0 %).
-History: the same rule on each of those 59 real sessions fired 33 times:
-13 target, 15 stop, 5 neither. Average R -0.062. Target share 46.4 % of 28, 95 % interval 29.5 % to 64.2 %.
-Inconclusive: the past sessions cannot tell this apart from break-even. The target came first in 53.6 % of the replays that hit one side; 59 past sessions give a 95 % interval of 41.0 % to 65.7 %, and break-even is 50.0 %.
-For information only: Close to a coin flip: target first 29.4 % vs stop first 25.5 %.
-45.1 % of the replays hit neither by 4:00 PM; the price at 4:00 PM decides those.
+10,000 replays of the rest of the session, 10:15 AM to 3:55 PM (68 five-minute bars), seed 19.
+Method block: each replay chains runs of 6 bars, each run a real stretch of one random past session of TSLA at the same time of day (+-2 bars, reflected at the edges), from 24 full sessions (2026-07-30 to 2026-10-09).
+Pool: the 24 of 59 full sessions where the plan's own rule triggered by 10:15 AM.
+Left out 1 outlier session(s), largest bar range over 3x the median (an earnings or news proxy, --keep-outliers to keep them): 2026-09-25.
+  target first   28.2 %
+  stop first     22.7 %
+  neither        49.1 %   still open at 3:55 PM
+  green          52.1 %   target first, or above the entry at 3:55 PM
+  Price at 3:55 PM: median 364.34, 90 % of replays between 356.05 and 372.44.
+  Average R: +0.045
+  Costs: not modeled (--cost-bps 0): no commission, no slippage, the entry at the trigger bar's exact close.
+  Target's share of the replays that hit one side: 55.4 %, 95 % interval 36.2 % to 73.2 % over n = 24 past sessions (break-even 50.0 %).
+History: ... on each of the 59 real full sessions fired 33 times: 13 target, 15 stop, 5 neither. Average R -0.070. Target share 46.4 % of 28, 95 % interval 29.5 % to 64.2 %.
+Inconclusive: the past sessions cannot tell this apart from break-even. The target came first in 55.4 % of the replays that hit one side; 24 past sessions give a 95 % interval of 36.2 % to 73.2 %, and break-even is 50.0 %.
+For information only: Leans toward the target: target first 28.2 % vs stop first 22.7 %.
+49.1 % of the replays hit neither by 3:55 PM; the price at 3:55 PM decides those.
 ```
 
 At 1R the target has to come first in half of the replays that hit one
-side. It did in 53.6 %, but 59 past sessions cannot tell 53.6 % from 50 %:
-the interval runs from 41 % to 66 %. The real history (13 target, 15 stop)
-cannot either. That is the honest answer for this setup, and it is what
-the user should hear before `/trader-budget` sizes 8 shares.
+side. It did in 55.4 %, which used to read "Leans toward the target". But
+those replays rest on 24 past sessions, and 24 sessions cannot tell 55 %
+from 50 %: the interval runs from 36 % to 73 %. The real history (13
+target, 15 stop) cannot either. That is the honest answer for this setup,
+and it is what the user should hear before `/trader-budget` sizes 8 shares.
+
+The reel's original numbers (target first 29.4 %, stop first 25.5 %,
+neither 45.1 %, history 13 / 15 / 5, average R -0.062 to 4:00 PM) come back
+exactly with `--method bar --pool all --keep-outliers --until 16:00`; that
+run reads inconclusive too (53.6 %, 95 % interval 41.0 % to 65.7 % over 59
+sessions).
 
 ## Rules
 

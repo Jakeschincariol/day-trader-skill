@@ -41,9 +41,11 @@ REEL_VERDICT = ("Inconclusive: the past sessions cannot tell this apart from bre
                 "first in 53.6 % of the replays that hit one side; 59 past sessions give a 95 % interval of "
                 "41.0 % to 65.7 %, and break-even is 50.0 %.")
 REEL_LEAN = "Close to a coin flip: target first 29.4 % vs stop first 25.5 %."
-# the reel's numbers run to the 4:00 PM close; the plan's own flat_by (15:55) is now the default end
-REEL = {"until": "16:00"}
-REEL_ARGS = ["--until", "16:00"]
+# The reel's sim.py, reproduced draw for draw: the old bar-by-bar method over every full session (no
+# outlier rule), run to the 4:00 PM close (the plan's own flat_by, 15:55, is now the default end).
+# The defaults are now method block, pool triggered, outliers left out.
+REEL = {"until": "16:00", "method": "bar", "pool": "all", "keep_outliers": True}
+REEL_ARGS = ["--until", "16:00", "--method", "bar", "--pool", "all", "--keep-outliers"]
 
 
 def sha(x):
@@ -187,6 +189,137 @@ class Reel(unittest.TestCase):
             self.assertIn(line, text)
         for word in ("profit", "P&L", "guarantee", "real time", "tick by tick"):
             self.assertNotIn(word, text)
+
+
+class Default(unittest.TestCase):
+    """The default run on the reel's plan: method block, pool triggered, outliers out, to its flat_by."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = machine()
+
+    def test_the_default_numbers(self):
+        m = self.doc["mc"]
+        self.assertEqual((m["method"], m["block"], m["window"], m["pool"], m["until"], m["bars_left"]),
+                         ("block", 6, 2, "triggered", "15:55", 68))
+        self.assertEqual((m["pool_sessions"], m["full_sessions"], m["pool_from"], m["pool_to"]),
+                         (24, 59, "2026-07-30", "2026-10-09"))
+        self.assertEqual(m["outliers_left_out"], ["2026-09-25"])
+        self.assertEqual((m["p_target"], m["p_stop"], m["p_neither"], m["p_green"]), (0.2821, 0.2267, 0.4912, 0.5212))
+        self.assertEqual((m["median_close"], m["p5_close"], m["p95_close"], m["avg_R"]), (364.34, 356.05, 372.44, 0.045))
+        self.assertEqual(sha(m["bands"]), "e40e3d2ed0e8d065")
+        self.assertEqual(sha(m["sample_paths"]), "e699e2537f755b56")
+        self.assertEqual(m["distinct_band_paths"], 2000)       # a real spread, not 24 outcomes
+
+    def test_the_tsla_fixture_reads_inconclusive(self):
+        # the history is 13 target vs 15 stop; the replays' 55.4 % rests on 24 sessions: 36.2 % to 73.2 %
+        self.assertTrue(self.doc["inconclusive"])
+        self.assertEqual(self.doc["verdict"], tm.INCONCLUSIVE + ". The target came first in 55.4 % of the replays "
+                                              "that hit one side; 24 past sessions give a 95 % interval of 36.2 % "
+                                              "to 73.2 %, and break-even is 50.0 %.")
+        self.assertEqual(self.doc["verdict_notes"][0], "For information only: Leans toward the target: target first "
+                                                       "28.2 % vs stop first 22.7 %.")
+        h = self.doc["history"]
+        self.assertEqual((h["target"], h["stop"], h["sessions"]), (13, 15, 59))
+        text = "\n".join(tm.report(self.doc))
+        for line in ("Method block: each replay chains runs of 6 bars",
+                     "Pool: the 24 of 59 full sessions where the plan's own rule triggered by 10:15 AM.",
+                     "Left out 1 outlier session(s), largest bar range over 3x the median",
+                     "over n = 24 past sessions", "built from 24 of TSLA's own last 59 full sessions"):
+            self.assertIn(line, text)
+
+    def test_the_new_default_differs_from_the_old_method(self):
+        old = machine(**REEL)["mc"]
+        new = machine(until="16:00", pool="all", keep_outliers=True)["mc"]     # only the method differs
+        self.assertEqual((old["method"], new["method"]), ("bar", "block"))
+        self.assertNotEqual((old["p_target"], old["p_stop"], old["median_close"]),
+                            (new["p_target"], new["p_stop"], new["median_close"]))
+        self.assertNotEqual(sha(old["bands"]), sha(new["bands"]))
+
+    def test_block_is_deterministic_for_a_seed(self):
+        a = machine(replays=1500, seed=5)["mc"]
+        self.assertEqual(a, machine(replays=1500, seed=5)["mc"])
+        self.assertNotEqual(a["sample_paths"], machine(replays=1500, seed=6)["mc"]["sample_paths"])
+        self.assertNotEqual(a["bands"], machine(replays=1500, seed=5, block=3)["mc"]["bands"])
+
+    def test_a_block_is_a_real_stretch_of_one_session(self):
+        # session s, slot i: close ratio 1 + s / 1000 + i / 10**6, so every draw names its session and slot
+        ratios = [[None] + [(1.0, 1.0, 1.0, 1 + s / 1000.0 + i / 1e6) for i in range(1, tm.SESSION_BARS)]
+                  for s in range(30)]
+        draw = tm.drawer("block", ratios, 8, 77, 2, 6)
+        bars = draw(tm.random.Random(3))
+        self.assertEqual(len(bars), 69)
+        for b0 in range(0, 69, 6):
+            run_ = [int(round((c - 1) * 1e6)) for _, _, _, c in bars[b0:b0 + 6]]
+            s = {x // 1000 for x in run_}
+            slots = [x % 1000 for x in run_]
+            self.assertEqual(len(s), 1, run_)                                      # one session per block
+            self.assertEqual(slots, list(range(slots[0], slots[0] + len(slots))))  # contiguous slots
+            self.assertLessEqual(abs(slots[0] - (9 + b0)), 2)                      # same time of day +- 2
+            self.assertTrue(1 <= slots[0] and slots[-1] <= 77)
+
+    def test_day_yields_at_most_one_outcome_per_session(self):
+        m = machine(method="day")["mc"]
+        self.assertEqual((m["method"], m["pool_sessions"]), ("day", 24))
+        self.assertLessEqual(m["distinct_band_paths"], 24)
+        self.assertIn("at most 24 different outcomes", "\n".join(tm.report(machine(method="day", replays=200))))
+
+    def test_reflection_at_the_slot_edges(self):
+        # a block ending at slot 77 with a +2 shift is reflected to -2, never clipped onto 77
+        self.assertEqual(tm.reflect_shift(2, 72, 77), -2)
+        self.assertEqual(tm.reflect_shift(1, 72, 77), -1)
+        self.assertEqual(tm.reflect_shift(-2, 1, 6), 2)
+        self.assertEqual(tm.reflect_shift(1, 40, 45), 1)
+        # over many draws the last slot is drawn no more often than the others
+        ratios = [[None] + [(1.0, 1.0, 1.0, 1 + i / 1e6) for i in range(1, tm.SESSION_BARS)]]
+        draw = tm.drawer("block", ratios, 76, 77, 2, 1)
+        rng = tm.random.Random(1)
+        seen = [int(round((draw(rng)[-1][3] - 1) * 1e6)) for _ in range(5000)]
+        self.assertEqual(sorted(set(seen)), [75, 76, 77])
+        self.assertLess(seen.count(77), seen.count(76))
+        # the bar method keeps the reel's clipping, bit for bit (see Reel): slot 77 takes 3 of 5 draws there
+
+    def test_the_pool_options(self):
+        allp = machine(replays=200, pool="all")["mc"]
+        self.assertEqual((allp["pool"], allp["pool_sessions"], allp["outliers_left_out"]), ("all", 58, ["2026-09-25"]))
+        kept = machine(replays=200, pool="all", keep_outliers=True)["mc"]
+        self.assertEqual((kept["pool_sessions"], kept["outliers_left_out"]), (59, []))
+        # a 9:50 entry: only 9 past sessions had triggered by then, so the pool falls back to all, with a note
+        doc = machine(plan(entry_bar=3, entry_time=None, stop_rule="pct"), replays=200)
+        self.assertEqual((doc["mc"]["pool"], doc["mc"]["pool_sessions"]), ("all", 58))
+        self.assertIn("only 9 past session(s) triggered by the entry bar", "\n".join(tm.report(doc)))
+        # a setup the history does not know cannot pick triggered sessions either
+        doc = machine(plan(setup="flag"), replays=200)
+        self.assertEqual(doc["mc"]["pool"], "all")
+        self.assertIn("pool triggered needs an orb plan", doc["mc"]["pool_notes"][0])
+        for bad in (dict(method="tick"), dict(pool="some"), dict(block=0)):
+            with self.assertRaises(tm.TMError):
+                machine(replays=10, **bad)
+
+    def test_an_outlier_is_left_out(self):
+        def spike(res):   # one 10:00 bar on 2026-08-12 with a 12 % range, an earnings-sized candle
+            q = res["indicators"]["quote"][0]
+            for i, ts in enumerate(res["timestamp"]):
+                t = et(ts)
+                if t.date().isoformat() == "2026-08-12" and (t.hour, t.minute) == (10, 0):
+                    q["high"][i] = q["close"][i] * 1.06
+                    q["low"][i] = q["close"][i] * 0.94
+        m = machine(text=edited(spike), replays=200, pool="all")["mc"]
+        self.assertEqual(m["outliers_left_out"], ["2026-08-12", "2026-09-25"])
+        self.assertEqual(machine(text=edited(spike), replays=200, pool="all", keep_outliers=True)["mc"]
+                         ["outliers_left_out"], [])
+
+    def test_the_cli_flags(self):
+        code, text, err = run(["run", "--symbol", "TSLA", "--date", "2026-10-19", "--entry", "364.18", "--stop",
+                               "358.32", "--target", "370.04", "--entry-time", "10:15 AM", "--offline", TSLA,
+                               "--now", NOW, "--replays", "300", "--method", "day", "--pool", "all", "--json"])
+        self.assertEqual(code, 0, err)
+        m = json.loads(text)["mc"]
+        self.assertEqual((m["method"], m["pool"], m["pool_sessions"]), ("day", "all", 58))
+        code, text, err = run(["run", "--symbol", "TSLA", "--date", "2026-10-19", "--entry", "364.18", "--stop",
+                               "358.32", "--target", "370.04", "--entry-time", "10:15 AM", "--offline", TSLA,
+                               "--now", NOW, "--replays", "300", "--block", "12", "--json"])
+        self.assertEqual(json.loads(text)["mc"]["block"], 12)
 
 
 class Seeds(unittest.TestCase):
@@ -412,7 +545,7 @@ class Bars(unittest.TestCase):
             machine(now=tm.parse_now("2026-10-19 10:12"))
         self.assertIn("not in the data", str(cm.exception))
         self.assertIn("10:05 bar", str(cm.exception))
-        self.assertEqual(machine(now=tm.parse_now("2026-10-19 10:15"), replays=200)["mc"]["pool_sessions"], 59)
+        self.assertEqual(machine(now=tm.parse_now("2026-10-19 10:15"), replays=200)["mc"]["full_sessions"], 59)
 
     def test_daylight_saving(self):
         stamps = [1793367000,   # 2026-10-30 13:30Z = 9:30 EDT
@@ -433,14 +566,14 @@ class Bars(unittest.TestCase):
         def cut(res):  # 2026-09-04 ends at 1:00 PM, like a real early close: 42 bars
             keep_bars(res, lambda ts: not (et(ts).date().isoformat() == "2026-09-04" and et(ts).hour >= 13))
         doc = machine(text=edited(cut), replays=300)
-        self.assertEqual(doc["mc"]["pool_sessions"], 58)
+        self.assertEqual(doc["mc"]["full_sessions"], 58)
         self.assertEqual(doc["data"]["short_sessions_left_out"], [{"date": "2026-09-04", "bars": 42}])
         self.assertEqual(doc["history"]["sessions"], 58)
         self.assertNotIn("2026-09-04", [t["date"] for t in doc["history"]["trades"]])
         self.assertIn("Left out 1 short session", "\n".join(tm.report(doc)))
 
     def test_today_is_not_in_the_pool(self):
-        doc = machine(replays=200)
+        doc = machine(replays=200, pool="all")
         self.assertEqual(doc["mc"]["pool_to"], "2026-10-16")
         self.assertNotIn("2026-10-19", [t["date"] for t in doc["history"]["trades"]])
 
@@ -449,7 +582,7 @@ class Bars(unittest.TestCase):
             res["indicators"]["quote"][0]["close"][5] = None
         doc = machine(text=edited(hole), replays=200)
         self.assertEqual(doc["data"]["dropped"]["no_price"], 1)
-        self.assertEqual(doc["mc"]["pool_sessions"], 58)   # 2026-07-27 now has a gap
+        self.assertEqual(doc["mc"]["full_sessions"], 58)   # 2026-07-27 now has a gap
 
     def test_empty_and_broken_data(self):
         empty = json.dumps({"chart": {"result": [{"meta": {"symbol": "TSLA"}, "timestamp": [],
@@ -475,7 +608,7 @@ class Bars(unittest.TestCase):
 
         def twenty(res):
             keep_bars(res, lambda ts: et(ts).date().isoformat() >= "2026-09-21")
-        self.assertEqual(machine(text=edited(twenty), replays=200)["mc"]["pool_sessions"], 20)
+        self.assertEqual(machine(text=edited(twenty), replays=200)["mc"]["full_sessions"], 20)
 
     def test_an_early_close_day_ends_the_replay_at_1_pm(self):
         # the fixture's bars moved onto the 30 trading days up to Friday 2026-11-27 (an NYSE 1:00 PM
@@ -502,7 +635,7 @@ class Bars(unittest.TestCase):
                  target=round(last[8]["c"], 2) + 5, stop_rule="pct")
         later = tm.parse_now("2026-11-28 12:00")
         doc = machine(dict(p, flat_by=None), text=text, now=later, replays=300)
-        self.assertEqual((doc["mc"]["until"], doc["mc"]["bars_left"], doc["mc"]["pool_sessions"]), ("13:00", 33, 29))
+        self.assertEqual((doc["mc"]["until"], doc["mc"]["bars_left"], doc["mc"]["full_sessions"]), ("13:00", 33, 29))
         self.assertIn("to 1:00 PM", "\n".join(tm.report(doc)))
         # the plan's flat_by 15:55 moves up with the early close, as trader-exit does it: 12:55
         doc = machine(p, text=text, now=later, replays=300)
@@ -591,7 +724,7 @@ class Plans(unittest.TestCase):
         doc = machine(plan(setup="flag"), replays=200)
         self.assertIsNone(doc["history"]["rule"])
         self.assertIn("orb", doc["history"]["note"])
-        self.assertEqual(doc["mc"]["pool_sessions"], 59)
+        self.assertEqual(doc["mc"]["full_sessions"], 59)
         self.assertIn("History: skipped", "\n".join(tm.report(doc)))
 
     def test_a_sell_plan_mirrors_the_rules(self):
@@ -773,7 +906,7 @@ class Cli(unittest.TestCase):
     def test_the_plan_as_flags_matches_the_file(self):
         code, text, err = run(["run", "--symbol", "tsla", "--date", "2026-10-19", "--entry", "364.18",
                                "--stop", "358.32", "--target", "370.04", "--entry-time", "10:15 AM",
-                               "--offline", TSLA, "--now", NOW, "--json"])
+                               "--offline", TSLA, "--now", NOW, "--json", *REEL_ARGS])
         self.assertEqual(code, 0, err)
         doc = json.loads(text)
         self.assertEqual((doc["mc"]["p_target"], doc["mc"]["p_green"]), (0.2938, 0.5168))
