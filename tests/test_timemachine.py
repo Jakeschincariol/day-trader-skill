@@ -961,5 +961,60 @@ class Cli(unittest.TestCase):
         self.assertEqual(again, text)
 
 
+class SchemaVersion(unittest.TestCase):
+    """trader/timemachine.json and the plan it reads are contract files (SCHEMAS.md)."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.plan = os.path.join(self.d, "plan.json")
+        self.out = os.path.join(self.d, "timemachine.json")
+
+    def tearDown(self):
+        shutil.rmtree(self.d)
+
+    def put(self, plan):
+        with open(self.plan, "w") as fh:
+            json.dump(plan, fh)
+
+    def test_the_result_file_is_stamped_schema_1_first(self):
+        self.put(PLAN)
+        code, _, err = run(["run", "--plan", self.plan, "--offline", TSLA, "--now", NOW, "--replays", "200",
+                            "--write", self.out])
+        self.assertEqual(code, 0, err)
+        with open(self.out) as fh:
+            doc = json.load(fh)
+        self.assertEqual(doc["schema"], 1)
+        self.assertEqual(next(iter(doc)), "schema")
+        code, text, _ = run(["chart", "--from", self.out])        # and chart still reads its own file
+        self.assertEqual(code, 0)
+
+    def test_a_plan_with_schema_1_or_no_key_runs_and_a_newer_one_is_refused(self):
+        for plan in (PLAN, dict(PLAN, schema=1)):
+            self.put(plan)
+            code, _, err = run(["run", "--plan", self.plan, "--offline", TSLA, "--now", NOW, "--replays", "100"])
+            self.assertEqual(code, 0, err)
+        self.put(dict(PLAN, schema=2))
+        code, _, err = run(["run", "--plan", self.plan, "--offline", TSLA, "--now", NOW, "--replays", "100"])
+        self.assertEqual(code, 1)
+        self.assertIn("schema 2", err)
+        self.assertIn("only knows schema 1", err)
+        self.put(dict(PLAN, schema=True))
+        code, _, err = run(["run", "--plan", self.plan, "--offline", TSLA, "--now", NOW, "--replays", "100"])
+        self.assertEqual(code, 1)
+        self.assertIn("not a whole number", err)
+
+    def test_a_newer_result_file_is_refused_by_chart(self):
+        self.put(PLAN)
+        run(["run", "--plan", self.plan, "--offline", TSLA, "--now", NOW, "--replays", "100", "--write", self.out])
+        with open(self.out) as fh:
+            doc = json.load(fh)
+        doc["schema"] = 2
+        with open(self.out, "w") as fh:
+            json.dump(doc, fh)
+        code, _, err = run(["chart", "--from", self.out])
+        self.assertEqual(code, 1)
+        self.assertIn("schema 2", err)
+
+
 if __name__ == "__main__":
     unittest.main()

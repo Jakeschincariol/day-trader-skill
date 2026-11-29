@@ -500,11 +500,9 @@ class CopiesStayIdentical(unittest.TestCase):
         self.assertTrue(must <= found, sorted(must - found))
 
     def test_every_script_that_reads_or_writes_a_contract_file_has_the_block(self):
-        # a script outside trader-timemachine that touches json files must carry the block
+        # a script that touches json files must carry the block
         for path in sorted(glob.glob(os.path.join(ROOT, "trader-*", "*.py"))):
             rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
-            if rel.startswith("trader-timemachine/"):
-                continue
             with open(path, encoding="utf-8") as fh:
                 src = fh.read()
             if "json.load(" in src or "json.dump(" in src:

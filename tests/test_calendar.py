@@ -6,7 +6,7 @@ import unittest
 from _load import load, ROOT
 
 COPIES = [("trader-alerts", "alerts"), ("trader-entry", "entry"), ("trader-exit", "exit"),
-          ("trader-risk", "check"), ("trader-scanner", "scan")]
+          ("trader-risk", "check"), ("trader-scanner", "scan"), ("trader-timemachine", "timemachine")]
 mods = {name: load(folder, name) for folder, name in COPIES}
 check = mods["check"]
 

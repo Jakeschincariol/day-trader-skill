@@ -372,14 +372,26 @@ by `ticket.py` to match a record to an order; fills have none). Optional: `index
 ## trader/timemachine.json
 
 Written by `timemachine.py run --write [PATH]`, read back by `timemachine.py chart --from`.
-**Current shape only.** It does not carry `schema` yet and `timemachine.py` does not check one: the
-time machine is being rewritten and will gain fields, and the rewrite is where it joins the
-`"schema": 1` rule (add its path to `SCHEMA_TARGETS` in `tools/sync_calendar.py` and re-run it).
-It reads `plan.json` fine with the `schema` key present.
+It carries `"schema": 1` as its first key, and `timemachine.py` refuses a newer one in the plan, the
+config and a result file, like every other reader.
 
-Top level: `created_by`, `created_at`, `source`, `data` (`symbol`, `interval`, `range`, `last_bar`,
-`dropped`, `short_sessions_left_out`), `plan` (the plan it replayed), `mc` (the simulation),
-`history` (the replay of past sessions), `verdict`, `verdict_notes`, `warnings`, `note`.
+Top level: `schema`, `created_by`, `created_at`, `source`, `data` (`symbol`, `interval`, `range`,
+`last_bar`, `dropped`, `short_sessions_left_out`), `plan` (the plan it replayed), `mc` (the
+simulation), `history` (the replay of past sessions), `verdict`, `verdict_notes`, `inconclusive`
+(true when the sampling interval covers break-even), `warnings`, `note`.
+
+- `mc`: the odds (`p_target`, `p_stop`, `p_neither`, `p_green`, `avg_R`), the price at `until`
+  (`median_close`, `p5_close`, `p95_close`), the bands and sample paths for the chart, the method
+  used (`method`, `block`, `window`), costs (`cost_bps`, `cost_r`), gap and both-touched rates
+  (`p_stop_gap`, `p_both_touched`, `avg_stop_R`), the pool (`pool_sessions` is the sessions actually
+  used, `full_sessions` all of them, `pool`, `keep_outliers`, `outliers_left_out`, `pool_notes`), and
+  the sampling error: `n_sessions`, `target_share`, `target_share_ci95` (a 95 % Wilson interval,
+  n = past sessions, never the replay count) and `break_even_share`.
+- `history`: the plan's own rule replayed on every full past session: `entry_window`, `sessions`,
+  `triggered`, `target`, `stop`, `close`, `green`, `avg_R`, `rule`, `trades`, plus
+  `target_share` and `target_share_ci95`.
+
+Nothing else in the plugin reads this file.
 
 ## trader/config.json
 
@@ -406,6 +418,7 @@ taking only the keys it needs; a script ignores keys it does not know. `schema` 
 | `blocked` | `[]` | `size.py`, `check.py` |
 | `allow_options`, `allow_margin`, `allow_short`, `pdt_guard` | false | `check.py` |
 | `risk_max_age_minutes` | 15 | `ticket.py` |
+| `cost_bps` | 0 | `timemachine.py` (cost per side, in basis points of the price) |
 | `sec_user_agent` | none | `facts.py`, `news.py` (`"Your Name you@example.com"`; SEC requires a real contact) |
 
 `flat_by` in a plan wins over the config's when both exist.

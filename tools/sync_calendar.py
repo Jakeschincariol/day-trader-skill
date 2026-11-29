@@ -18,13 +18,12 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 CALENDAR_TARGETS = ["trader-alerts/alerts.py", "trader-entry/entry.py", "trader-exit/exit.py",
-                    "trader-risk/check.py", "trader-scanner/scan.py"]
-# Every script that reads or writes a file in SCHEMAS.md. (trader-timemachine joins this list
-# when its rewrite lands.)
+                    "trader-risk/check.py", "trader-scanner/scan.py", "trader-timemachine/timemachine.py"]
+# Every script that reads or writes a file in SCHEMAS.md.
 SCHEMA_TARGETS = ["trader-alerts/alerts.py", "trader-analyst/facts.py", "trader-broker/ticket.py",
                   "trader-budget/size.py", "trader-entry/entry.py", "trader-exit/exit.py",
                   "trader-news/news.py", "trader-pelosi/ptr.py", "trader-risk/check.py",
-                  "trader-scanner/scan.py"]
+                  "trader-scanner/scan.py", "trader-timemachine/timemachine.py"]
 
 CALENDAR_RE = re.compile(r"^# >>> nyse-calendar.*?^# <<< nyse-calendar\n", re.S | re.M)
 SCHEMA_RE = re.compile(r"^# >>> schema-version.*?^# <<< schema-version\n", re.S | re.M)
@@ -72,7 +71,7 @@ def sync(rel, new, pattern, legacy=None, insert=False):
 def main():
     cal = block("calendar_block.py", CALENDAR_RE)
     for rel in CALENDAR_TARGETS:
-        sync(rel, cal, CALENDAR_RE, legacy=LEGACY_RE)
+        sync(rel, cal, CALENDAR_RE, legacy=LEGACY_RE, insert=True)
     sch = block("schema_block.py", SCHEMA_RE)
     for rel in SCHEMA_TARGETS:
         sync(rel, sch, SCHEMA_RE, insert=True)
