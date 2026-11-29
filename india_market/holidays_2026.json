@@ -1,0 +1,153 @@
+{
+  "year": 2026,
+  "segment": "equity_cash",
+  "timezone": "Asia/Kolkata",
+  "exchanges": {
+    "NSE": {
+      "verified": true,
+      "notices": [
+        "NSE/CMTR/71775",
+        "NSE/CMTR/72260"
+      ],
+      "holidays": [
+        {
+          "date": "2026-01-15",
+          "name": "Maharashtra Municipal Corporation Elections"
+        },
+        {
+          "date": "2026-01-26",
+          "name": "Republic Day"
+        },
+        {
+          "date": "2026-03-03",
+          "name": "Holi"
+        },
+        {
+          "date": "2026-03-26",
+          "name": "Ram Navami"
+        },
+        {
+          "date": "2026-03-31",
+          "name": "Mahavir Jayanti"
+        },
+        {
+          "date": "2026-04-03",
+          "name": "Good Friday"
+        },
+        {
+          "date": "2026-04-14",
+          "name": "Ambedkar Jayanti"
+        },
+        {
+          "date": "2026-05-01",
+          "name": "Maharashtra Day"
+        },
+        {
+          "date": "2026-05-28",
+          "name": "Bakri Id"
+        },
+        {
+          "date": "2026-06-26",
+          "name": "Muharram"
+        },
+        {
+          "date": "2026-09-14",
+          "name": "Ganesh Chaturthi"
+        },
+        {
+          "date": "2026-10-02",
+          "name": "Gandhi Jayanti"
+        },
+        {
+          "date": "2026-10-20",
+          "name": "Dussehra"
+        },
+        {
+          "date": "2026-11-10",
+          "name": "Diwali Balipratipada"
+        },
+        {
+          "date": "2026-11-24",
+          "name": "Guru Nanak Jayanti"
+        },
+        {
+          "date": "2026-12-25",
+          "name": "Christmas"
+        }
+      ]
+    },
+    "BSE": {
+      "verified": true,
+      "notices": [
+        "20251212-8",
+        "20260112-8"
+      ],
+      "holidays": [
+        {
+          "date": "2026-01-15",
+          "name": "Maharashtra Municipal Corporation Elections"
+        },
+        {
+          "date": "2026-01-26",
+          "name": "Republic Day"
+        },
+        {
+          "date": "2026-03-03",
+          "name": "Holi"
+        },
+        {
+          "date": "2026-03-26",
+          "name": "Ram Navami"
+        },
+        {
+          "date": "2026-03-31",
+          "name": "Mahavir Jayanti"
+        },
+        {
+          "date": "2026-04-03",
+          "name": "Good Friday"
+        },
+        {
+          "date": "2026-04-14",
+          "name": "Ambedkar Jayanti"
+        },
+        {
+          "date": "2026-05-01",
+          "name": "Maharashtra Day"
+        },
+        {
+          "date": "2026-05-28",
+          "name": "Bakri Id"
+        },
+        {
+          "date": "2026-06-26",
+          "name": "Muharram"
+        },
+        {
+          "date": "2026-09-14",
+          "name": "Ganesh Chaturthi"
+        },
+        {
+          "date": "2026-10-02",
+          "name": "Gandhi Jayanti"
+        },
+        {
+          "date": "2026-10-20",
+          "name": "Dussehra"
+        },
+        {
+          "date": "2026-11-10",
+          "name": "Diwali Balipratipada"
+        },
+        {
+          "date": "2026-11-24",
+          "name": "Guru Nanak Jayanti"
+        },
+        {
+          "date": "2026-12-25",
+          "name": "Christmas"
+        }
+      ]
+    }
+  }
+}

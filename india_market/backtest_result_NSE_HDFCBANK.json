@@ -1,0 +1,45 @@
+{
+  "strategy": "previous_day_high_breakout",
+  "exchange": "NSE",
+  "symbol": "HDFCBANK",
+  "isin": "INE040A01034",
+  "instrument_id": "1333",
+  "timeframe": "1d",
+  "simulation_scope": "single_security_sequential_trades",
+  "paper_only": true,
+  "live_orders_enabled": false,
+  "summary": {
+    "bars_available": 2,
+    "signals_detected": 0,
+    "completed_trades": 0,
+    "skipped_entries": 0,
+    "unfilled_signals": 0,
+    "wins": 0,
+    "losses": 0,
+    "win_rate_pct": null,
+    "initial_capital": 100000.0,
+    "final_equity": 100000.0,
+    "gross_pnl": 0.0,
+    "fees": 0.0,
+    "net_pnl": 0.0,
+    "return_pct": 0.0,
+    "profit_factor": null,
+    "max_drawdown_pct": 0.0
+  },
+  "equity_curve": [
+    {
+      "date": "2026-11-26",
+      "equity": 100000.0
+    }
+  ],
+  "trades": [],
+  "skipped_entries": [],
+  "unfilled_signals": [],
+  "warnings": [
+    "Daily-bar backtest only; this is not intraday execution simulation.",
+    "Results are for one security, not a multi-stock portfolio.",
+    "Same-bar stop and target ambiguity is resolved conservatively using stop first.",
+    "Historical results do not establish future profitability.",
+    "No broker orders are created or submitted."
+  ]
+}

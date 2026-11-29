@@ -1,0 +1,29 @@
+﻿{
+  "strategy_name": "previous_day_high_breakout",
+  "version": 1,
+  "market": "INDIA",
+  "timeframe": "1d",
+  "direction": "LONG_ONLY",
+  "signal": {
+    "condition": "close_above_previous_high",
+    "evaluation": "AFTER_CLOSE"
+  },
+  "entry": {
+    "type": "NEXT_SESSION_OPEN"
+  },
+  "stop_loss": {
+    "type": "SIGNAL_SESSION_LOW"
+  },
+  "target": {
+    "type": "R_MULTIPLE",
+    "multiple": 2.0
+  },
+  "max_holding_sessions": 1,
+  "same_bar_stop_target_policy": "STOP_FIRST",
+  "initial_capital_inr": 100000,
+  "risk_per_trade_pct": 0.5,
+  "slippage_bps": 5,
+  "commission_bps": 3,
+  "paper_only": true,
+  "live_orders_enabled": false
+}
