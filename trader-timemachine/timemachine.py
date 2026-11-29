@@ -7,7 +7,7 @@ session in the data.
 
     python3 timemachine.py run                          # trader/plan.json, 10,000 replays, seed 19
     python3 timemachine.py run --write                  # also save trader/timemachine.json
-    python3 timemachine.py run --until 15:55            # stop each replay at your flat-by time
+    python3 timemachine.py run --until 16:00            # run to the close, not the plan's flat_by
     python3 timemachine.py run --seed 7 --replays 20000 --json
     python3 timemachine.py run --symbol TSLA --date 2026-10-19 --entry 364.18 \\
         --stop 358.32 --target 370.04 --entry-time "10:15 AM"
@@ -26,8 +26,10 @@ How the replays work (the reel's sim.py, same algorithm, same random draws):
      the current price. The stop is checked before the target in every bar,
      so a bar that touches both counts as the stop (the conservative call).
   4. Outcomes: "target" or "stop" (whichever was touched first), or "neither"
-     when the trade is still open at --until (default 16:00, the close, or
-     13:00 on an NYSE early-close day).
+     when the trade is still open at --until (default: the plan's flat_by,
+     rounded down to the bar that closes by then and moved up with a 1:00 p.m.
+     early close as trader-exit does it; with no flat_by, 16:00, the close,
+     or 13:00 on an NYSE early-close day).
      "green" = target first, or above the entry at --until (below for a sell).
      R = the target's R at the target, otherwise (fill - entry) / risk. A
      stop fills at the worse of the stop and that bar's open, so a bar that
@@ -44,7 +46,16 @@ How the replays work (the reel's sim.py, same algorithm, same random draws):
      between the 1st and 99th percentile.
   6. History: the plan's own rule (an opening-range breakout with the same
      opening range, stop rule and target R) re-run on every one of those past
-     full sessions, first close beyond the range = entry, same stop-first rule.
+     full sessions, same stop-first rule. The entry follows trader-entry: the
+     first bar after the range to close beyond it, closing no earlier than
+     no_entries_before and no later than no_entries_after (trader/config.json,
+     default 09:45 and 15:30; on an early close the cutoff moves up with the
+     close), with volume of at least min_volume_x times the range bars'
+     average when the plan carries min_volume_x. A bar closing at --until is
+     never an entry (nothing left to hold). An atr stop is K x ATR(14) of
+     each past session's own bars up to its entry bar (trader-exit's ATR:
+     true range, the session's first bar high - low); a fixed-price stop
+     becomes the plan's stop distance as a percent of the entry.
 
 The verdict line looks at the replays that hit one side (target or stop) and
 compares the target's share of them, target / (target + stop), with the share
@@ -476,31 +487,98 @@ def opening_range(D, n):
     return max(b["h"] for b in rows), min(b["l"] for b in rows)
 
 
-def rule_stop(rule, oh, ol, entry, long):
+ATR_BARS = 14        # trader-exit's ATR(14)
+ENTRY_DEFAULTS = {"no_entries_before": "09:45", "no_entries_after": "15:30"}   # trader-entry's config defaults
+
+
+def atr_of(bars, n=ATR_BARS):
+    """trader-exit's ATR: the average true range of the last n bars (all of them if
+    fewer). The session's first bar uses its own high - low (no overnight gap)."""
+    trs, prev = [], None
+    for b in bars:
+        tr = b["h"] - b["l"]
+        if prev is not None:
+            tr = max(tr, abs(b["h"] - prev), abs(b["l"] - prev))
+        trs.append(tr)
+        prev = b["c"]
+    use = trs[-n:]
+    return sum(use) / len(use), len(use)
+
+
+def hhmm_min(text, what):
+    m = re.match(r"^\s*(\d{1,2}):(\d{2})\s*$", str(text or ""))
+    if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+        raise TMError("%s wants HH:MM (New York), not %r" % (what, text))
+    return int(m.group(1)) * 60 + int(m.group(2))
+
+
+def entry_window(cfg, end_min):
+    """(first, last) entry-bar CLOSE times in minutes, as trader-entry sets them: no
+    entries before no_entries_before or after no_entries_after; on an early close
+    the cutoff moves up with the close (15:30 becomes 12:30), and one already
+    before the early close stays."""
+    cfg = cfg or ENTRY_DEFAULTS
+    before = hhmm_min(cfg.get("no_entries_before") or ENTRY_DEFAULTS["no_entries_before"], "no_entries_before")
+    after = hhmm_min(cfg.get("no_entries_after") or ENTRY_DEFAULTS["no_entries_after"], "no_entries_after")
+    if after >= end_min:
+        moved = after - (CLOSE_MIN - end_min)
+        after = moved if moved > OPEN_MIN else end_min
+    return before, after
+
+
+def rule_stop(rule, oh, ol, entry, long, bars=None):
+    """The rule's stop for one session. An atr stop is K x ATR(14) of that session's
+    own bars up to and including its entry bar (bars), as trader-exit computes it."""
     r = rule["stop_rule"]
     if r == "or_mid":
         return cents_away((oh + ol) / 2, long)
     if r in ("or_low", "or_high"):
         return cents_away(ol if long else oh, long)
+    if r == "atr":
+        a = atr_of(bars)[0] * rule["atr_k"]
+        return cents_away(entry - a if long else entry + a, long)
     frac = rule["stop_pct"] / 100.0
     return cents_away(entry * (1 - frac) if long else entry * (1 + frac), long)
 
 
-def history_replay(sessions, rule, last, side="buy", cost_bps=0.0):
-    """The plan's rule on every past full session: entry = the first bar after the
-    opening range to close beyond it (up to the --until bar), then stop first, then
-    target, bar by bar, else the close at --until. A stop fills at the worse of the
-    stop and that bar's real open; cost_bps per side comes off each trade's R."""
+def trigger_bar(D, rule, last, long, window=None):
+    """The session's entry bar under the plan's own rule, as trader-entry finds it:
+    the first bar after the opening range that closes beyond it, closing inside the
+    entry window, with volume of at least min_volume_x times the range bars'
+    average when the rule has one (a thin bar is skipped, the scan goes on). The
+    last bar (the --until bar) never counts: an entry there has nothing left to
+    hold. None when nothing qualifies."""
+    n = rule["or_minutes"] // 5
+    first, cutoff = window or entry_window(None, CLOSE_MIN)
+    oh, ol = opening_range(D, n)
+    mvx = rule.get("min_volume_x")
+    avg = sum(D[i]["v"] for i in range(n)) / float(n)
+    for i in range(n, last):
+        end = OPEN_MIN + 5 * (i + 1)
+        if end < first or end > cutoff:
+            continue
+        if D[i]["c"] > oh if long else D[i]["c"] < ol:
+            if mvx and (not avg or D[i]["v"] / avg < mvx):
+                continue
+            return i
+    return None
+
+
+def history_replay(sessions, rule, last, side="buy", cost_bps=0.0, window=None):
+    """The plan's rule on every past full session: entry = trigger_bar (the entry
+    window, min_volume_x, never the last bar), then stop first, then target, bar by
+    bar, else the close at --until. A stop fills at the worse of the stop and that
+    bar's real open; cost_bps per side comes off each trade's R."""
     long = side == "buy"
     n = rule["or_minutes"] // 5
     trades = []
     for d, D in sessions:
         oh, ol = opening_range(D, n)
-        kk = next((i for i in range(n, last + 1) if (D[i]["c"] > oh if long else D[i]["c"] < ol)), None)
+        kk = trigger_bar(D, rule, last, long, window)
         if kk is None:
             continue
         e = round(D[kk]["c"], 2)
-        s = rule_stop(rule, oh, ol, e, long)
+        s = rule_stop(rule, oh, ol, e, long, D[:kk + 1])
         risk = (e - s) if long else (s - e)
         if risk <= 0:
             continue
@@ -518,7 +596,11 @@ def history_replay(sessions, rule, last, side="buy", cost_bps=0.0):
                        "outcome": oc or "close", "R": round(R, 2)})
         if oc == "stop" and x != s:
             trades[-1]["fill"] = round(x, 2)
+        if rule["stop_rule"] == "atr":
+            trades[-1]["atr"] = round(atr_of(D[:kk + 1])[0], 4)
+    first, cutoff = window or entry_window(None, CLOSE_MIN)
     return {
+        "entry_window": [clock24(first), clock24(cutoff)],
         "sessions": len(sessions), "triggered": len(trades),
         "target": sum(1 for x in trades if x["outcome"] == "target"),
         "stop": sum(1 for x in trades if x["outcome"] == "stop"),
@@ -619,15 +701,29 @@ def normalize_plan(raw, src="flags"):
     if or_min < 5 or or_min % 5 or or_min >= 390:
         raise TMError("opening_range.minutes must be a multiple of 5 (got %s)" % or_min)
     risk = (entry - stop) if long else (stop - entry)
-    return {
+    extra = {}
+    for key in ("atr", "min_volume_x"):
+        if raw.get(key) is not None:
+            try:
+                extra[key] = float(raw[key])
+            except (TypeError, ValueError):
+                raise TMError("%s must be a number, got %r" % (key, raw[key]))
+            if not extra[key] > 0 or math.isinf(extra[key]):
+                raise TMError("%s must be above 0, got %r" % (key, raw[key]))
+    if raw.get("stop_label"):
+        extra["stop_label"] = str(raw["stop_label"])
+    flat_by = raw.get("flat_by")
+    if flat_by is not None:
+        hhmm_min(flat_by, "flat_by")
+    return dict(extra, **{
         "symbol": sym, "side": side, "date": date, "setup": str(raw.get("setup") or "orb"),
         "entry": entry, "entry_time": clock12(OPEN_MIN + 5 * (k + 1)), "entry_bar": k,
         "stop": stop, "target": target, "risk_per_share": round(risk, 2),
         "target_r": round(((target - entry) if long else (entry - target)) / risk, 2),
         "opening_range": dict(orng, minutes=or_min) if isinstance(orng, dict) else {"minutes": or_min},
         "stop_rule": str(raw.get("stop_rule") or "auto"), "interval": "5m",
-        "flat_by": raw.get("flat_by"), "from": src,
-    }
+        "flat_by": flat_by, "from": src,
+    })
 
 
 def resolve_rule(plan, entry_day):
@@ -653,10 +749,16 @@ def resolve_rule(plan, entry_day):
                 rule["stop_rule"] = far
     elif rule["stop_rule"] in ("or_low", "or_high") and rule["stop_rule"] != far:
         rule["stop_rule"] = "pct"
+    elif rule["stop_rule"] == "atr" and plan.get("atr"):
+        # K from trader-exit's label ("1.5 x ATR(14) under the entry"), else the plan's risk over its ATR
+        m = re.match(r"^\s*([0-9]*\.?[0-9]+)\s*x\s*ATR", plan.get("stop_label") or "")
+        rule["atr_k"] = float(m.group(1)) if m else round(plan["risk_per_share"] / plan["atr"], 4)
     elif rule["stop_rule"] not in ("or_mid", far):
-        rule["stop_rule"] = "pct"
+        rule["stop_rule"] = "pct"     # a fixed price (or an atr plan without its ATR) becomes a percent
     if rule["stop_rule"] != "pct":
         del rule["stop_pct"]
+    if plan.get("min_volume_x"):
+        rule["min_volume_x"] = plan["min_volume_x"]
     return rule
 
 
@@ -783,9 +885,27 @@ def history_interval(h):
     return {"target_share": round(share, 4), "target_share_ci95": [round(lo, 4), round(hi, 4)]}
 
 
+def flat_by_until(flat_by, end_min, k, warn):
+    """The plan's flat_by as the replay's end: the last 5-minute bar closing at or
+    before it. On an early close a flat_by at or after the close moves up with the
+    close, as trader-exit does (15:55 becomes 12:55)."""
+    t = hhmm_min(flat_by, "flat_by")
+    if t >= end_min:
+        moved = t - (CLOSE_MIN - end_min)
+        t = moved if moved > OPEN_MIN else end_min
+        if end_min != CLOSE_MIN:
+            warn.append("the plan's flat_by %s moved up to %s for the early close" % (flat_by, clock24(t)))
+    t = min(end_min, OPEN_MIN + 5 * ((t - OPEN_MIN) // 5))
+    if (t - OPEN_MIN) // 5 - 1 <= k:
+        warn.append("the plan's flat_by %s leaves no bar after the entry; the replays run to the close" % flat_by)
+        return end_min
+    return t
+
+
 def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=None, source="yahoo",
-                 cost_bps=0.0):
-    """Chart JSON text + a normalized plan -> the timemachine.json document."""
+                 cost_bps=0.0, cfg=None):
+    """Chart JSON text + a normalized plan -> the timemachine.json document. The
+    replays end at until, else at the plan's flat_by, else at the close."""
     if not 1 <= replays <= 1000000:
         raise TMError("--replays must be between 1 and 1,000,000")
     if not 0 <= window <= 10:
@@ -807,7 +927,14 @@ def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=No
     k = plan["entry_bar"]
     early = plan["date"] in NYSE_EARLY_CLOSE
     end_min = EARLY_MIN if early else CLOSE_MIN
-    until_min = end_min if until is None else parse_clock(until, "--until")
+    warn = []
+    until_from = "--until"
+    if until is not None:
+        until_min = parse_clock(until, "--until")
+    elif plan.get("flat_by"):
+        until_min, until_from = flat_by_until(plan["flat_by"], end_min, k, warn), "flat_by"
+    else:
+        until_min, until_from = end_min, "the close"
     if (until_min - OPEN_MIN) % 5 or until_min > end_min:
         raise TMError("--until must be on the 5-minute grid and no later than %s%s"
                       % (clock12(end_min), " (an early close)" if early else ""))
@@ -823,7 +950,11 @@ def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=No
         raise TMError("the entry is not in the data: no complete %s bar (closing %s) on %s for %s (%s)"
                       % (clock24(OPEN_MIN + 5 * k), plan["entry_time"], plan["date"], sym, reason))
     eb = entry_day[k]
-    warn = []
+    entry_win = entry_window(cfg, end_min)
+    if not entry_win[0] <= OPEN_MIN + 5 * (k + 1) <= entry_win[1]:
+        warn.append("the plan's entry at %s is outside trader-entry's window (no entries before %s or after %s); "
+                    "the history only takes entries inside it" % (plan["entry_time"], clock12(entry_win[0]),
+                                                                   clock12(entry_win[1])))
     if not eb["l"] - 0.01 <= plan["entry"] <= eb["h"] + 0.01:
         warn.append("the plan's entry %.2f is outside that bar's range %.2f to %.2f"
                     % (plan["entry"], eb["l"], eb["h"]))
@@ -834,7 +965,7 @@ def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=No
     pool = build_pool(sessions)
     mc = simulate(pool, plan["entry"], plan["stop"], plan["target"], k, last, replays, seed, window, plan["side"],
                   cost_bps)
-    mc = dict(mc, until=clock24(until_min), pool_sessions=len(sessions), pool_from=sessions[0][0],
+    mc = dict(mc, until=clock24(until_min), until_from=until_from, pool_sessions=len(sessions), pool_from=sessions[0][0],
               pool_to=sessions[-1][0],
               band_times=[clock24(OPEN_MIN + 5 * (j + 1)) for j in range(k, last + 1)])
     mc.update(interval_fields(mc))
@@ -842,7 +973,7 @@ def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=No
     plan_out = {kk: v for kk, v in plan.items() if v is not None}
     if rule:
         plan_out["stop_rule"] = rule["stop_rule"]
-        history = history_replay(sessions, rule, last, plan["side"], cost_bps)
+        history = history_replay(sessions, rule, last, plan["side"], cost_bps, entry_win)
         history.update(history_interval(history))
     else:
         history = {"sessions": len(sessions), "triggered": 0, "rule": None, "trades": [],
@@ -912,6 +1043,8 @@ def report(doc):
     else:
         lines.append("  Costs: not modeled (--cost-bps 0): no commission, no slippage, the entry at the trigger "
                      "bar's exact close.")
+    if m.get("until_from") == "flat_by":
+        lines.insert(3, "The replays and the history end at %s, the plan's flat-by time (--until to change it)." % until)
     ci = share_interval(m)
     if ci:
         lv = lean(m)
@@ -925,8 +1058,14 @@ def report(doc):
     if h.get("rule"):
         ru = h["rule"]
         stop_words = {"or_mid": "opening-range midpoint", "or_low": "opening-range low",
-                      "or_high": "opening-range high"}.get(ru["stop_rule"],
-                                                           "%.2f %% from the entry" % ru.get("stop_pct", 0))
+                      "or_high": "opening-range high",
+                      "atr": "%g x ATR(14) of each session's own bars to its entry" % ru.get("atr_k", 0)
+                      }.get(ru["stop_rule"], "%.2f %% from the entry" % ru.get("stop_pct", 0))
+        if ru.get("min_volume_x"):
+            stop_words += ", entry volume at least %gx the range's" % ru["min_volume_x"]
+        if h.get("entry_window"):
+            w0, w1 = h["entry_window"]
+            stop_words += ", entries %s to %s" % (clock12(hhmm_min(w0, "w")), clock12(hhmm_min(w1, "w")))
         if h["triggered"]:
             lines.append("History: the same rule (%d-min opening range, stop at the %s, %gR target) on each of "
                          "those %d real sessions fired %d times: %d target, %d stop, %d neither. Average R %+.3f.%s"
@@ -1003,14 +1142,41 @@ def _write(path, doc):
         fh.write("\n")
 
 
+def read_config(path):
+    """trader/config.json (optional): no_entries_before, no_entries_after (as
+    trader-entry reads them) and cost_bps. A missing file means the defaults."""
+    cfg = dict(ENTRY_DEFAULTS)
+    if path and os.path.exists(path):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except ValueError as e:
+            raise TMError("%s is not valid JSON: %s" % (path, e))
+        if not isinstance(doc, dict):
+            raise TMError("%s is not a config" % path)
+        for k in ("no_entries_before", "no_entries_after", "cost_bps"):
+            if doc.get(k) is not None:
+                cfg[k] = doc[k]
+    for k in ENTRY_DEFAULTS:
+        hhmm_min(cfg[k], k)
+    if "cost_bps" in cfg:
+        try:
+            cfg["cost_bps"] = float(cfg["cost_bps"])
+        except (TypeError, ValueError):
+            raise TMError("cost_bps in %s must be a number" % path)
+    return cfg
+
+
 def compute(a):
     now = parse_now(a.now)
     plan = load_plan(a, now)
+    cfg = read_config(a.config)
+    cost = a.cost_bps if a.cost_bps is not None else cfg.get("cost_bps", 0.0)
     if a.offline:
         text, source = read_offline(a.offline, plan["symbol"]), "offline"
     else:
         text, source = fetch_chart(plan["symbol"]), "yahoo"
-    return time_machine(text, plan, now, a.replays, a.seed, a.window, a.until, source, a.cost_bps)
+    return time_machine(text, plan, now, a.replays, a.seed, a.window, a.until, source, cost, cfg)
 
 
 def cmd_run(a):
@@ -1064,9 +1230,12 @@ def main(argv=None):
         p.add_argument("--replays", type=int, default=10000)
         p.add_argument("--seed", type=int, default=19)
         p.add_argument("--window", type=int, default=2, help="draw from the same time of day +- this many bars")
-        p.add_argument("--until", help="end each replay at this time (default 16:00, the close)")
-        p.add_argument("--cost-bps", type=float, default=0.0,
-                       help="commission plus slippage per side, in basis points (default 0: not modeled)")
+        p.add_argument("--until", help="end each replay at this time (default: the plan's flat_by, else the close)")
+        p.add_argument("--cost-bps", type=float, default=None,
+                       help="commission plus slippage per side, in basis points (default: cost_bps in the "
+                            "config, else 0: not modeled)")
+        p.add_argument("--config", default="trader/config.json",
+                       help="no_entries_before, no_entries_after and cost_bps (optional file)")
         p.add_argument("--offline", metavar="FILE", help="a saved Yahoo chart JSON (.json or .json.gz), no network")
         p.add_argument("--now", help='pretend it is this time ("2026-10-19 10:15" New York, or ISO with Z)')
 

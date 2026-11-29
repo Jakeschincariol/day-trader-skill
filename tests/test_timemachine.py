@@ -41,6 +41,9 @@ REEL_VERDICT = ("Inconclusive: the past sessions cannot tell this apart from bre
                 "first in 53.6 % of the replays that hit one side; 59 past sessions give a 95 % interval of "
                 "41.0 % to 65.7 %, and break-even is 50.0 %.")
 REEL_LEAN = "Close to a coin flip: target first 29.4 % vs stop first 25.5 %."
+# the reel's numbers run to the 4:00 PM close; the plan's own flat_by (15:55) is now the default end
+REEL = {"until": "16:00"}
+REEL_ARGS = ["--until", "16:00"]
 
 
 def sha(x):
@@ -87,7 +90,7 @@ def run(argv):
 class Reel(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.doc = machine()
+        cls.doc = machine(**REEL)
 
     def test_the_reel_odds(self):
         m = self.doc["mc"]
@@ -269,6 +272,124 @@ class Fills(unittest.TestCase):
         self.assertIn("Both stop and target inside one bar: ", "\n".join(tm.report(doc)))
 
 
+def flat_session(n=tm.SESSION_BARS):
+    """A quiet session at 100: opening range 99.5 to 100.5, volume 1,000 a bar."""
+    return [{"o": 100.0, "h": 100.5, "l": 99.5, "c": 100.0, "v": 1000} for _ in range(n)]
+
+
+class EntryRules(unittest.TestCase):
+    RULE = {"setup": "orb", "or_minutes": 15, "stop_rule": "or_mid", "target_r": 1.0}
+
+    def test_flat_by_is_the_default_end(self):
+        doc = machine(replays=300)
+        m = doc["mc"]
+        self.assertEqual((m["until"], m["until_from"], m["bars_left"]), ("15:55", "flat_by", 68))
+        self.assertIn("end at 3:55 PM, the plan's flat-by time", "\n".join(tm.report(doc)))
+        self.assertEqual(machine(plan(flat_by=None), replays=300)["mc"]["until"], "16:00")
+        self.assertEqual(machine(replays=300, until="14:00")["mc"]["until_from"], "--until")
+        # off the grid: the last bar that closes by then
+        self.assertEqual(machine(plan(flat_by="15:52"), replays=300)["mc"]["until"], "15:50")
+        with self.assertRaises(tm.TMError):
+            plan(flat_by="late")
+
+    def test_the_entry_window(self):
+        D = flat_session()
+        D[73]["c"] = 101.0                       # the 15:35 bar closes above the range: after the 15:30 cutoff
+        self.assertIsNone(tm.trigger_bar(D, self.RULE, 77, True))
+        D[70]["c"] = 101.0                       # 15:25 to 15:30: inside it
+        self.assertEqual(tm.trigger_bar(D, self.RULE, 77, True), 70)
+        self.assertIsNone(tm.trigger_bar(D, self.RULE, 77, True, (9 * 60 + 45, 15 * 60)))
+        # a 5-minute opening range: the 9:35 to 9:40 bar closes before 9:45 and does not count
+        D = flat_session()
+        D[1]["c"] = 101.0
+        D[2]["c"] = 101.0
+        rule5 = dict(self.RULE, or_minutes=5)
+        self.assertEqual(tm.trigger_bar(D, rule5, 77, True), 2)
+
+    def test_a_last_bar_entry_is_not_a_trade(self):
+        D = flat_session()
+        D[60]["c"] = 101.0                       # closes at 14:35; replays end at 14:35 (last = 60)
+        self.assertIsNone(tm.trigger_bar(D, self.RULE, 60, True))
+        self.assertEqual(tm.history_replay([("2026-01-05", D)], self.RULE, 60)["triggered"], 0)
+        self.assertEqual(tm.trigger_bar(D, self.RULE, 61, True), 60)
+
+    def test_min_volume_x_skips_thin_bars(self):
+        D = flat_session()
+        D[5]["c"], D[5]["v"] = 101.0, 1200       # 1.2x the range bars' volume
+        D[6]["c"], D[6]["v"] = 101.0, 2500       # 2.5x
+        self.assertEqual(tm.trigger_bar(D, self.RULE, 77, True), 5)
+        self.assertEqual(tm.trigger_bar(D, dict(self.RULE, min_volume_x=1.5), 77, True), 6)
+        self.assertIsNone(tm.trigger_bar(D, dict(self.RULE, min_volume_x=3.0), 77, True))
+        doc = machine(plan(min_volume_x=1.5), replays=200, **REEL)
+        self.assertEqual(doc["history"]["rule"]["min_volume_x"], 1.5)
+        self.assertLess(doc["history"]["triggered"], 33)
+
+    def test_the_fixture_history_uses_the_window(self):
+        h = machine(replays=200)["history"]
+        self.assertEqual(h["entry_window"], ["09:45", "15:30"])
+        self.assertEqual((h["triggered"], h["target"], h["stop"], h["close"], h["avg_R"]), (33, 13, 15, 5, -0.07))
+        for t in h["trades"]:
+            close = tm.parse_clock(t["time"], "t")
+            self.assertTrue(9 * 60 + 45 <= close <= 15 * 60 + 30, t)
+
+    def test_an_atr_stop_is_recomputed_on_each_session(self):
+        p = plan(stop_rule="atr", stop=360.0, target=372.54, atr=2.7867, stop_label="1.5 x ATR(14) under the entry")
+        doc = machine(p, replays=200)
+        rule = doc["history"]["rule"]
+        self.assertEqual((rule["stop_rule"], rule["atr_k"]), ("atr", 1.5))
+        self.assertNotIn("stop_pct", rule)
+        days = dict(tm.full_sessions(tm.split_sessions(tm.parse_bars(tm.chart_result(TEXT, "TSLA"), NOW_UTC)[1]),
+                                     "2026-10-19")[0])
+        stops = set()
+        for t in doc["history"]["trades"]:
+            D = days[t["date"]]
+            kk = (tm.parse_clock(t["time"], "t") - tm.OPEN_MIN) // 5 - 1
+            # trader-exit's ATR(14): true range over the last 14 bars up to and including the entry bar
+            trs = [D[0]["h"] - D[0]["l"]] + [max(D[i]["h"] - D[i]["l"], abs(D[i]["h"] - D[i - 1]["c"]),
+                                                 abs(D[i]["l"] - D[i - 1]["c"])) for i in range(1, kk + 1)]
+            atr = sum(trs[-14:]) / len(trs[-14:])
+            self.assertAlmostEqual(t["atr"], atr, places=4)
+            self.assertEqual(t["stop"], tm.cents_away(t["entry"] - 1.5 * atr, True))
+            stops.add(round((t["entry"] - t["stop"]) / t["entry"], 4))
+        self.assertGreater(len(stops), 10)       # not one fixed percent
+        # without a label, K is the plan's risk over its ATR; without an ATR it stays a percent
+        rule = machine(dict(p, stop_label=None), replays=50)["history"]["rule"]
+        self.assertEqual(rule["atr_k"], round(4.18 / 2.7867, 4))
+        rule = machine(plan(stop_rule="atr", stop=360.0, target=372.54), replays=50)["history"]["rule"]
+        self.assertEqual(rule["stop_rule"], "pct")
+
+    def test_an_entry_outside_the_window_is_flagged(self):
+        doc = machine(plan(entry_time="9:40 AM", entry_bar=1, entry=355.0, stop=352.0, target=358.0,
+                           stop_rule="pct"), replays=100)
+        self.assertTrue(any("outside trader-entry's window" in w for w in doc["warnings"]), doc["warnings"])
+
+    def test_the_config_sets_the_window_and_the_costs(self):
+        d = tempfile.mkdtemp()
+        try:
+            p, cfg = os.path.join(d, "plan.json"), os.path.join(d, "config.json")
+            with open(p, "w") as fh:
+                json.dump(PLAN, fh)
+            with open(cfg, "w") as fh:
+                json.dump({"no_entries_after": "10:00", "cost_bps": 3}, fh)
+            code, text, err = run(["run", "--plan", p, "--offline", TSLA, "--now", NOW, "--replays", "200",
+                                   "--config", cfg, "--json"])
+            self.assertEqual(code, 0, err)
+            doc = json.loads(text)
+            self.assertEqual(doc["history"]["entry_window"], ["09:45", "10:00"])
+            self.assertLess(doc["history"]["triggered"], 33)
+            self.assertEqual(doc["mc"]["cost_bps"], 3.0)
+            code, text, err = run(["run", "--plan", p, "--offline", TSLA, "--now", NOW, "--replays", "200",
+                                   "--config", cfg, "--cost-bps", "0", "--json"])
+            self.assertEqual(json.loads(text)["mc"]["cost_bps"], 0.0)       # the flag wins over the config
+            with open(cfg, "w") as fh:
+                fh.write("{nope")
+            code, _, err = run(["run", "--plan", p, "--offline", TSLA, "--now", NOW, "--config", cfg])
+            self.assertEqual(code, 1)
+            self.assertIn("not valid JSON", err)
+        finally:
+            shutil.rmtree(d)
+
+
 class Bars(unittest.TestCase):
     def setUp(self):
         self.result = tm.chart_result(TEXT, "TSLA")
@@ -380,9 +501,17 @@ class Bars(unittest.TestCase):
         p = plan(date="2026-11-27", entry=round(last[8]["c"], 2), stop=round(last[8]["c"], 2) - 5,
                  target=round(last[8]["c"], 2) + 5, stop_rule="pct")
         later = tm.parse_now("2026-11-28 12:00")
-        doc = machine(p, text=text, now=later, replays=300)
+        doc = machine(dict(p, flat_by=None), text=text, now=later, replays=300)
         self.assertEqual((doc["mc"]["until"], doc["mc"]["bars_left"], doc["mc"]["pool_sessions"]), ("13:00", 33, 29))
         self.assertIn("to 1:00 PM", "\n".join(tm.report(doc)))
+        # the plan's flat_by 15:55 moves up with the early close, as trader-exit does it: 12:55
+        doc = machine(p, text=text, now=later, replays=300)
+        self.assertEqual((doc["mc"]["until"], doc["mc"]["until_from"], doc["mc"]["bars_left"]), ("12:55", "flat_by", 32))
+        self.assertIn("moved up to 12:55 for the early close", doc["warnings"][0])
+        # and the entry cutoff moves up three hours with the close: 15:30 becomes 12:30
+        self.assertEqual(doc["history"]["entry_window"], ["09:45", "12:30"])
+        self.assertEqual(tm.entry_window(None, tm.EARLY_MIN), (9 * 60 + 45, 12 * 60 + 30))
+        self.assertEqual(tm.entry_window({"no_entries_after": "11:00"}, tm.EARLY_MIN), (9 * 60 + 45, 11 * 60))
         with self.assertRaises(tm.TMError) as cm:
             machine(p, text=text, now=later, until="15:55", replays=10)
         self.assertIn("early close", str(cm.exception))
@@ -504,7 +633,7 @@ class Plans(unittest.TestCase):
 
     def test_2r_on_the_fixture_near_break_even(self):
         # stop 362.00, 2R target 368.54: 33.5 % vs 62.4 % looks lopsided, but 2R only needs a third
-        doc = machine(plan(stop=362.0, target=368.54, stop_rule="pct"))
+        doc = machine(plan(stop=362.0, target=368.54, stop_rule="pct"), **REEL)
         m = doc["mc"]
         # avg_R was +0.068 while every stop filled at exactly -1R; 0.43 % of the replays gap through the
         # 362.00 stop and fill at the bar's open, which takes it to +0.067 (the draws are unchanged)
@@ -519,7 +648,7 @@ class Plans(unittest.TestCase):
 
     def test_2r_on_the_fixture_a_clear_lean(self):
         # the reel's entry and stop with a 2R target 375.90: the target first only 4.0 % vs stop first 25.6 %
-        doc = machine(plan(target=375.90))
+        doc = machine(plan(target=375.90), **REEL)
         m = doc["mc"]
         self.assertEqual((m["r_at_target"], m["p_target"], m["p_stop"], m["p_neither"], m["avg_R"]),
                          (2.0, 0.0397, 0.2558, 0.7045, 0.042))
@@ -615,7 +744,7 @@ class Cli(unittest.TestCase):
         shutil.rmtree(self.d)
 
     def test_run_with_the_plan_end_to_end(self):
-        code, text, err = run(["run", "--plan", self.plan, "--offline", TSLA, "--now", NOW, "--write", self.out])
+        code, text, err = run(["run", "--plan", self.plan, "--offline", TSLA, "--now", NOW, *REEL_ARGS, "--write", self.out])
         self.assertEqual(code, 0, err)
         self.assertIn("target first   29.4 %", text)
         self.assertIn(REEL_VERDICT + "\nFor information only: " + REEL_LEAN, text)
@@ -632,7 +761,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(doc["plan"]["from"], self.plan)
 
     def test_json_output(self):
-        code, text, _ = run(["run", "--plan", self.plan, "--offline", TSLA, "--now", NOW, "--json"])
+        code, text, _ = run(["run", "--plan", self.plan, "--offline", TSLA, "--now", NOW, *REEL_ARGS, "--json"])
         self.assertEqual(code, 0)
         doc = json.loads(text)
         self.assertEqual(doc["mc"]["p_stop"], 0.2548)
@@ -683,7 +812,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(run([])[0], 1)
 
     def test_chart(self):
-        run(["run", "--plan", self.plan, "--offline", TSLA, "--now", NOW, "--write", self.out])
+        run(["run", "--plan", self.plan, "--offline", TSLA, "--now", NOW, *REEL_ARGS, "--write", self.out])
         code, text, _ = run(["chart", "--from", self.out])
         self.assertEqual(code, 0)
         lines = text.splitlines()
@@ -695,7 +824,7 @@ class Cli(unittest.TestCase):
         self.assertIn("4:00", text)
         self.assertEqual(lines[-3:], [REEL_VERDICT, "For information only: " + REEL_LEAN,
                                       "45.1 % of the replays hit neither by 4:00 PM; the price at 4:00 PM decides those."])
-        code, again, _ = run(["chart", "--plan", self.plan, "--offline", TSLA, "--now", NOW])
+        code, again, _ = run(["chart", "--plan", self.plan, "--offline", TSLA, "--now", NOW, *REEL_ARGS])
         self.assertEqual(again, text)
 
 

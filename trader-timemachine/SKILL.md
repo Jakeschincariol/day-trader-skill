@@ -32,7 +32,7 @@ good-looking replay does not change that.
 ```bash
 python3 "${CLAUDE_SKILL_DIR}/timemachine.py" run                    # trader/plan.json, 10,000 replays, seed 19
 python3 "${CLAUDE_SKILL_DIR}/timemachine.py" run --write            # also save trader/timemachine.json
-python3 "${CLAUDE_SKILL_DIR}/timemachine.py" run --until 15:55      # end each replay at your flat-by time
+python3 "${CLAUDE_SKILL_DIR}/timemachine.py" run --until 16:00      # run to the close instead of the plan's flat_by
 python3 "${CLAUDE_SKILL_DIR}/timemachine.py" run --json
 python3 "${CLAUDE_SKILL_DIR}/timemachine.py" run --symbol TSLA --date 2026-10-19 \
     --entry 364.18 --stop 358.32 --target 370.04 --entry-time "10:15 AM"
@@ -40,14 +40,17 @@ python3 "${CLAUDE_SKILL_DIR}/timemachine.py" chart --from           # ASCII fan 
 ```
 
 Other flags: `--replays N`, `--seed N` (default 19), `--window N` (default 2
-bars), `--cost-bps B` (per side, default 0), `--offline FILE` (a saved Yahoo chart JSON, `.json` or `.json.gz`),
-`--now "2026-10-19 10:15"` (New York time) to pin the clock.
+bars), `--cost-bps B` (per side; default `cost_bps` in the config, else 0),
+`--config FILE` (default `trader/config.json`, optional), `--offline FILE`
+(a saved Yahoo chart JSON, `.json` or `.json.gz`), `--now "2026-10-19 10:15"`
+(New York time) to pin the clock.
 
 ## What it reads and writes
 
 | file | what |
 | --- | --- |
-| `trader/plan.json` | the plan from trader-exit: symbol, date, entry, entry_time / entry_bar, stop, stop_rule, target, target_r, opening range |
+| `trader/plan.json` | the plan from trader-exit: symbol, date, entry, entry_time / entry_bar, stop, stop_rule (and atr, stop_label for an atr stop), target, target_r, opening range, flat_by, and min_volume_x if it has one |
+| `trader/config.json` | optional: `no_entries_before` (09:45), `no_entries_after` (15:30), as trader-entry reads them, and `cost_bps` |
 | Yahoo chart API | one request: 60 days of 5-minute bars (`range=60d&interval=5m`), free and unofficial, can lag |
 | `trader/timemachine.json` | with `--write`: `{plan, mc, history}` plus the verdict. `mc` holds the odds, percentiles, the fan-chart bands, 160 sample paths and a 24-bin histogram of the close |
 
@@ -62,8 +65,9 @@ bars), `--cost-bps B` (per side, default 0), `--offline FILE` (a saved Yahoo cha
    random, and scale it to the current price. Bar by bar, it checks the stop
    first, then the target. A bar that touches both counts as the stop.
 3. **10,000 replays** give four odds. Target first. Stop first. Neither,
-   which means the trade was still open at `--until` (default 4:00 PM, the
-   close, or 1:00 PM on an NYSE early-close day). Green, which means target
+   which means the trade was still open at `--until` (default: the plan's
+   flat_by, moved up with a 1:00 PM early close as trader-exit does; with no
+   flat_by, 4:00 PM, the close, or 1:00 PM on an NYSE early-close day). Green, which means target
    first or above the entry at `--until`.
    R is +1 at a 1R target, -1 at the stop, and otherwise the distance from
    the entry at `--until` divided by the risk. A bar that opens through the
@@ -77,7 +81,14 @@ bars), `--cost-bps B` (per side, default 0), `--offline FILE` (a saved Yahoo cha
    exact close, with no commission and no slippage.
 4. **The history.** The plan's own rule (the same opening range, stop rule
    and target R) runs again on every one of those past sessions. That is
-   what really happened, not a simulation.
+   what really happened, not a simulation. The entry follows trader-entry's
+   own rules: no entries before `no_entries_before` or after
+   `no_entries_after` (09:45 and 15:30 by default, the cutoff moved up on an
+   early close), `min_volume_x` when the plan carries it, and a bar closing
+   at the end of the replay is never an entry. An ATR stop is recomputed on
+   each past session from its own bars up to its entry bar, the way
+   trader-exit computes it; a fixed-price stop becomes the same percent
+   from the entry.
 5. **The verdict** is one line from the numbers. It looks only at the
    replays that hit one side, and asks how often the target came first. A
    bigger target needs to win less often to break even: 1 in (1 + R). That
@@ -118,8 +129,9 @@ grid). A live in-progress bar is never used.
 
 1. Make sure `trader/plan.json` is today's plan from `/trader-exit`. If there
    is none, run that first, or pass the plan as flags.
-2. Run `timemachine.py run --write`. Add `--until 15:55` when the plan has a
-   flat-by time, so "neither" means still open at the time you would get out.
+2. Run `timemachine.py run --write`. The replays end at the plan's flat-by
+   time, so "neither" means still open at the time you would get out. Pass
+   `--until` only when the user wants another end time.
 3. Tell the user, in this order: the four odds, the median and the 5 to 95
    range of the price at the close, the average R, the history line, then the
    verdict line and any line under it exactly as printed. Say the seed.
