@@ -40,7 +40,7 @@ python3 "${CLAUDE_SKILL_DIR}/timemachine.py" chart --from           # ASCII fan 
 ```
 
 Other flags: `--replays N`, `--seed N` (default 19), `--window N` (default 2
-bars), `--offline FILE` (a saved Yahoo chart JSON, `.json` or `.json.gz`),
+bars), `--cost-bps B` (per side, default 0), `--offline FILE` (a saved Yahoo chart JSON, `.json` or `.json.gz`),
 `--now "2026-10-19 10:15"` (New York time) to pin the clock.
 
 ## What it reads and writes
@@ -66,8 +66,15 @@ bars), `--offline FILE` (a saved Yahoo chart JSON, `.json` or `.json.gz`),
    close, or 1:00 PM on an NYSE early-close day). Green, which means target
    first or above the entry at `--until`.
    R is +1 at a 1R target, -1 at the stop, and otherwise the distance from
-   the entry at `--until` divided by the risk. A gap through the stop still
-   counts as -1R here. A real fill can be worse.
+   the entry at `--until` divided by the risk. A bar that opens through the
+   stop fills at its open, so that loss is worse than -1R, and the report
+   says how often that happened. It also says how often one bar touched both
+   the stop and the target (counted as the stop).
+   **Costs.** `--cost-bps B` takes B basis points a side (commission plus
+   slippage) off every replay's R and every history trade's R, and moves
+   break-even up to match. The default is 0, and the report then says
+   plainly that costs were not modeled: the entry fills at the trigger bar's
+   exact close, with no commission and no slippage.
 4. **The history.** The plan's own rule (the same opening range, stop rule
    and target R) runs again on every one of those past sessions. That is
    what really happened, not a simulation.

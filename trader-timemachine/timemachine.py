@@ -29,9 +29,15 @@ How the replays work (the reel's sim.py, same algorithm, same random draws):
      when the trade is still open at --until (default 16:00, the close, or
      13:00 on an NYSE early-close day).
      "green" = target first, or above the entry at --until (below for a sell).
-     R = the target's R at the target, -1 at the stop, otherwise
-     (price at --until - entry) / risk. A gap through the stop still counts
-     -1R here; a real fill can be worse.
+     R = the target's R at the target, otherwise (fill - entry) / risk. A
+     stop fills at the worse of the stop and that bar's open, so a bar that
+     opens through the stop costs more than 1R; a target fills at the target
+     (no gap bonus); a trade still open fills at the price at --until.
+     --cost-bps B (default 0, not modeled) takes B basis points a side off
+     every R, (entry + fill) x B / 10,000 / risk, and moves break-even to
+     (1 + c) / (1 + R) with c = the round trip at the entry price, in R.
+     The report also counts the replays whose stop bar also touched the
+     target (counted as the stop) and those that gapped through the stop.
   5. The price at --until: median and the 5th to 95th percentile of all
      replays (pct(a, q) = sorted a at index int(q * n)). The fan chart uses a
      second run of 2,000 paths with the same seed. The histogram has 24 bins
@@ -353,11 +359,20 @@ def pct(a, q):
     return a[min(len(a) - 1, int(q * len(a)))]
 
 
-def simulate(pool, entry, stop, target, k, last, replays=10000, seed=19, window=2, side="buy"):
-    """Monte Carlo replays of bars k+1..last. Same draws and order as the reel's sim.py."""
+def cost_r(bps, entry, exit_price, risk):
+    """Round-trip cost in R: bps per side on the entry and on the exit price."""
+    return bps / 10000.0 * (entry + exit_price) / risk
+
+
+def simulate(pool, entry, stop, target, k, last, replays=10000, seed=19, window=2, side="buy", cost_bps=0.0):
+    """Monte Carlo replays of bars k+1..last. Same draws and order as the reel's sim.py.
+    A stop fills at the worse of the stop and the bar's open (a gap through the stop
+    costs more than 1R); a target fills at the target. cost_bps per side comes off
+    every replay's R."""
     long = side == "buy"
     risk = (entry - stop) if long else (stop - entry)
     r_target = round(((target - entry) if long else (entry - target)) / risk, 4)
+    fills, gaps, both = [], 0, 0
 
     def slot(rng, i):
         return i if window == 0 else min(SESSION_BARS - 1, max(1, i + rng.randint(-window, window)))
@@ -370,6 +385,7 @@ def simulate(pool, entry, stop, target, k, last, replays=10000, seed=19, window=
         outcome = None
         keep = n < SAMPLE_PATHS
         path = [entry]
+        fill = None
         for i in range(k + 1, last + 1):
             o, h, l, c = choice(pool[slot(rng, i)])
             hi, lo, cl = p * h, p * l, p * c
@@ -377,16 +393,23 @@ def simulate(pool, entry, stop, target, k, last, replays=10000, seed=19, window=
                 if long:
                     if lo <= stop:
                         outcome = "stop"        # both inside one bar: count the loss (conservative)
+                        fill = min(stop, p * o)
+                        both += hi >= target
                     elif hi >= target:
                         outcome = "target"
                 else:
                     if hi >= stop:
                         outcome = "stop"
+                        fill = max(stop, p * o)
+                        both += lo <= target
                     elif lo <= target:
                         outcome = "target"
+                if fill is not None and fill != stop:
+                    gaps += 1
             p = cl
             if keep:
                 path.append(round(p, 2))
+        fills.append(fill)
         outcomes.append(outcome or "close")
         closes.append(p)
         if keep:
@@ -394,8 +417,13 @@ def simulate(pool, entry, stop, target, k, last, replays=10000, seed=19, window=
     cnt = {x: outcomes.count(x) for x in ("target", "stop", "close")}
     green = sum(1 for o, p in zip(outcomes, closes)
                 if o == "target" or (o == "close" and (p > entry if long else p < entry)))
-    Rs = [r_target if o == "target" else -1.0 if o == "stop" else ((p - entry) if long else (entry - p)) / risk
-          for o, p in zip(outcomes, closes)]
+    Rs, stop_Rs = [], []
+    for o, p, f in zip(outcomes, closes, fills):
+        x = target if o == "target" else f if o == "stop" else p
+        gross = r_target if o == "target" else ((x - entry) if long else (entry - x)) / risk
+        if o == "stop":
+            stop_Rs.append(gross)
+        Rs.append(gross - cost_r(cost_bps, entry, x, risk))
     srt = sorted(closes)
     # percentile bands per bar for the fan chart: a second run of 2,000 paths, same seed
     rng = random.Random(seed)
@@ -426,7 +454,10 @@ def simulate(pool, entry, stop, target, k, last, replays=10000, seed=19, window=
         "p_neither": round(cnt["close"] / replays, 4), "p_green": round(green / replays, 4),
         "median_close": round(pct(srt, 0.5), 2), "p5_close": round(pct(srt, 0.05), 2),
         "p95_close": round(pct(srt, 0.95), 2), "avg_R": round(statistics.mean(Rs), 3),
-        "r_at_target": r_target, "band_paths": BAND_PATHS, "bands": bands, "sample_paths": paths,
+        "r_at_target": r_target, "cost_bps": cost_bps, "cost_r": round(cost_r(cost_bps, entry, entry, risk), 4),
+        "p_stop_gap": round(gaps / replays, 4), "p_both_touched": round(both / replays, 4),
+        "avg_stop_R": round(statistics.mean(stop_Rs), 3) if stop_Rs else None,
+        "band_paths": BAND_PATHS, "bands": bands, "sample_paths": paths,
         "hist": {"lo": round(lo_, 2), "hi": round(hi_, 2), "bins": bins},
     }
 
@@ -455,10 +486,11 @@ def rule_stop(rule, oh, ol, entry, long):
     return cents_away(entry * (1 - frac) if long else entry * (1 + frac), long)
 
 
-def history_replay(sessions, rule, last, side="buy"):
+def history_replay(sessions, rule, last, side="buy", cost_bps=0.0):
     """The plan's rule on every past full session: entry = the first bar after the
     opening range to close beyond it (up to the --until bar), then stop first, then
-    target, bar by bar, else the close at --until."""
+    target, bar by bar, else the close at --until. A stop fills at the worse of the
+    stop and that bar's real open; cost_bps per side comes off each trade's R."""
     long = side == "buy"
     n = rule["or_minutes"] // 5
     trades = []
@@ -473,19 +505,19 @@ def history_replay(sessions, rule, last, side="buy"):
         if risk <= 0:
             continue
         t = round(e + rule["target_r"] * risk, 2) if long else round(e - rule["target_r"] * risk, 2)
-        oc = None
+        oc, x = None, D[last]["c"]
         for b in D[kk + 1:last + 1]:
             if (b["l"] <= s) if long else (b["h"] >= s):
-                oc = "stop"
+                oc, x = "stop", (min(s, b["o"]) if long else max(s, b["o"]))
                 break
             if (b["h"] >= t) if long else (b["l"] <= t):
-                oc = "target"
+                oc, x = "target", t
                 break
-        cl = D[last]["c"]
-        R = ((t - e) if long else (e - t)) / risk if oc == "target" else -1.0 if oc == "stop" else \
-            ((cl - e) if long else (e - cl)) / risk
+        R = ((x - e) if long else (e - x)) / risk - cost_r(cost_bps, e, x, risk)
         trades.append({"date": d, "time": clock12(OPEN_MIN + 5 * (kk + 1)), "entry": e, "stop": s, "target": t,
                        "outcome": oc or "close", "R": round(R, 2)})
+        if oc == "stop" and x != s:
+            trades[-1]["fill"] = round(x, 2)
     return {
         "sessions": len(sessions), "triggered": len(trades),
         "target": sum(1 for x in trades if x["outcome"] == "target"),
@@ -658,7 +690,8 @@ def lean(mc):
     if pt + ps <= 0:
         return None
     r = mc.get("r_at_target") or 1.0
-    share, even = pt / (pt + ps), 1.0 / (1.0 + r)
+    c = mc.get("cost_r") or 0.0       # a round trip's cost in R: a win nets r - c, a loss costs 1 + c
+    share, even = pt / (pt + ps), min(1.0, (1.0 + c) / (1.0 + r))
     return share - even, share, even
 
 
@@ -750,12 +783,16 @@ def history_interval(h):
     return {"target_share": round(share, 4), "target_share_ci95": [round(lo, 4), round(hi, 4)]}
 
 
-def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=None, source="yahoo"):
+def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=None, source="yahoo",
+                 cost_bps=0.0):
     """Chart JSON text + a normalized plan -> the timemachine.json document."""
     if not 1 <= replays <= 1000000:
         raise TMError("--replays must be between 1 and 1,000,000")
     if not 0 <= window <= 10:
         raise TMError("--window must be between 0 and 10 bars")
+    cost_bps = float(cost_bps or 0)
+    if not 0 <= cost_bps <= 500 or math.isnan(cost_bps):
+        raise TMError("--cost-bps must be between 0 and 500 (basis points per side)")
     sym = plan["symbol"]
     result = chart_result(text, sym)
     meta, bars, dropped = parse_bars(result, now_utc)
@@ -795,7 +832,8 @@ def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=No
         raise TMError("only %d full session(s) of %s before %s in the data; the time machine needs at least %d"
                       % (len(sessions), sym, plan["date"], MIN_SESSIONS))
     pool = build_pool(sessions)
-    mc = simulate(pool, plan["entry"], plan["stop"], plan["target"], k, last, replays, seed, window, plan["side"])
+    mc = simulate(pool, plan["entry"], plan["stop"], plan["target"], k, last, replays, seed, window, plan["side"],
+                  cost_bps)
     mc = dict(mc, until=clock24(until_min), pool_sessions=len(sessions), pool_from=sessions[0][0],
               pool_to=sessions[-1][0],
               band_times=[clock24(OPEN_MIN + 5 * (j + 1)) for j in range(k, last + 1)])
@@ -804,7 +842,7 @@ def time_machine(text, plan, now_utc, replays=10000, seed=19, window=2, until=No
     plan_out = {kk: v for kk, v in plan.items() if v is not None}
     if rule:
         plan_out["stop_rule"] = rule["stop_rule"]
-        history = history_replay(sessions, rule, last, plan["side"])
+        history = history_replay(sessions, rule, last, plan["side"], cost_bps)
         history.update(history_interval(history))
     else:
         history = {"sessions": len(sessions), "triggered": 0, "rule": None, "trades": [],
@@ -859,9 +897,21 @@ def report(doc):
         "",
         "  Price at %s: median %.2f, 90 %% of replays between %.2f and %.2f."
         % (until, m["median_close"], m["p5_close"], m["p95_close"]),
-        "  Average R: %+.3f (R = the %.2f risk: %sR at the target, -1R at the stop)."
-        % (m["avg_R"], p["risk_per_share"], ("+%g" % m["r_at_target"]), ),
+        "  Average R: %+.3f (R = the %.2f risk: %sR at the target, -1R at the stop, worse through a gap%s)."
+        % (m["avg_R"], p["risk_per_share"], ("+%g" % m["r_at_target"]),
+           ", after costs" if m.get("cost_bps") else ""),
     ]
+    if m.get("p_stop"):
+        lines.append("  Gaps: %s of the replays opened a bar through the stop and filled there; average R at the "
+                     "stop %+.3f." % (pc(m.get("p_stop_gap", 0)), m.get("avg_stop_R") or -1.0))
+    lines.append("  Both stop and target inside one bar: %s of the replays (counted as the stop)."
+                 % pc(m.get("p_both_touched", 0)))
+    if m.get("cost_bps"):
+        lines.append("  Costs: modeled, %g bps a side, about %.3fR a round trip, taken off every replay's R and the "
+                     "history's; break-even moves to %s." % (m["cost_bps"], m["cost_r"], pc(lean(m)[2]) if lean(m) else "n/a"))
+    else:
+        lines.append("  Costs: not modeled (--cost-bps 0): no commission, no slippage, the entry at the trigger "
+                     "bar's exact close.")
     ci = share_interval(m)
     if ci:
         lv = lean(m)
@@ -960,7 +1010,7 @@ def compute(a):
         text, source = read_offline(a.offline, plan["symbol"]), "offline"
     else:
         text, source = fetch_chart(plan["symbol"]), "yahoo"
-    return time_machine(text, plan, now, a.replays, a.seed, a.window, a.until, source)
+    return time_machine(text, plan, now, a.replays, a.seed, a.window, a.until, source, a.cost_bps)
 
 
 def cmd_run(a):
@@ -1015,6 +1065,8 @@ def main(argv=None):
         p.add_argument("--seed", type=int, default=19)
         p.add_argument("--window", type=int, default=2, help="draw from the same time of day +- this many bars")
         p.add_argument("--until", help="end each replay at this time (default 16:00, the close)")
+        p.add_argument("--cost-bps", type=float, default=0.0,
+                       help="commission plus slippage per side, in basis points (default 0: not modeled)")
         p.add_argument("--offline", metavar="FILE", help="a saved Yahoo chart JSON (.json or .json.gz), no network")
         p.add_argument("--now", help='pretend it is this time ("2026-10-19 10:15" New York, or ISO with Z)')
 

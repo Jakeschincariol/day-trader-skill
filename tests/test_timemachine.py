@@ -215,6 +215,60 @@ class Seeds(unittest.TestCase):
             machine(window=11)
 
 
+class Fills(unittest.TestCase):
+    def test_costs_come_off_r_and_move_break_even(self):
+        free = machine(replays=2000)
+        paid = machine(replays=2000, cost_bps=5)
+        a, b = free["mc"], paid["mc"]
+        # the same draws: the odds do not move, only R and break-even do
+        self.assertEqual((a["p_target"], a["p_stop"], a["bands"]), (b["p_target"], b["p_stop"], b["bands"]))
+        self.assertEqual((a["cost_bps"], a["cost_r"]), (0.0, 0.0))
+        # 5 bps a side on 364.18 with a 5.86 risk: 2 x 0.0005 x 364.18 / 5.86 = 0.062R a round trip
+        self.assertEqual((b["cost_bps"], b["cost_r"]), (5.0, 0.0621))
+        self.assertAlmostEqual(a["avg_R"] - b["avg_R"], 0.062, delta=0.0015)
+        self.assertEqual(tm.lean(a)[2], 0.5)
+        self.assertAlmostEqual(tm.lean(b)[2], 1.0621 / 2, places=6)
+        self.assertLess(paid["history"]["avg_R"], free["history"]["avg_R"])
+        self.assertIn("Costs: not modeled (--cost-bps 0)", "\n".join(tm.report(free)))
+        self.assertIn("Costs: modeled, 5 bps a side, about 0.062R a round trip", "\n".join(tm.report(paid)))
+        self.assertIn("after costs", "\n".join(tm.report(paid)))
+        with self.assertRaises(tm.TMError):
+            machine(replays=10, cost_bps=-1)
+
+    def test_a_gap_through_the_stop_fills_at_the_open(self):
+        # one pool bar that opens 3 % down and never trades back up to the stop
+        pool = [[(1.0, 1.0, 1.0, 1.0)] for _ in range(tm.SESSION_BARS)]
+        pool[10] = [(0.97, 0.975, 0.96, 0.965)]
+        mc = tm.simulate(pool, 100.0, 99.0, 102.0, 8, 20, replays=3, window=0)
+        self.assertEqual((mc["p_stop"], mc["p_stop_gap"]), (1.0, 1.0))
+        self.assertAlmostEqual(mc["avg_R"], -3.0, places=6)        # filled at 97.00, not at 99.00
+        self.assertEqual(mc["avg_stop_R"], -3.0)
+        # a sell mirrors it: a gap up through the stop
+        pool[10] = [(1.03, 1.04, 1.025, 1.035)]
+        mc = tm.simulate(pool, 100.0, 101.0, 98.0, 8, 20, replays=3, window=0, side="sell")
+        self.assertAlmostEqual(mc["avg_R"], -3.0, places=6)
+        # a bar that opens above the stop and trades down through it fills at the stop
+        pool[10] = [(1.0, 1.0, 0.98, 0.985)]
+        mc = tm.simulate(pool, 100.0, 99.0, 102.0, 8, 20, replays=3, window=0)
+        self.assertEqual((mc["p_stop_gap"], mc["avg_R"]), (0.0, -1.0))
+
+    def test_the_history_fills_a_gap_at_the_real_open(self):
+        D = [{"o": 100.0, "h": 100.5, "l": 99.5, "c": 100.0, "v": 1000} for _ in range(tm.SESSION_BARS)]
+        D[3] = {"o": 100.0, "h": 101.0, "l": 100.0, "c": 101.0, "v": 1000}   # closes above the range: entry 101
+        D[4] = {"o": 98.0, "h": 98.5, "l": 97.5, "c": 98.0, "v": 1000}       # opens through the 100.00 stop
+        rule = {"setup": "orb", "or_minutes": 15, "stop_rule": "or_mid", "target_r": 1.0}
+        t = tm.history_replay([("2026-01-05", D)], rule, 77)["trades"][0]
+        self.assertEqual((t["entry"], t["stop"], t["outcome"], t["fill"], t["R"]), (101.0, 100.0, "stop", 98.0, -3.0))
+
+    def test_a_bar_that_touches_both_counts_as_the_stop(self):
+        pool = [[(1.0, 1.0, 1.0, 1.0)] for _ in range(tm.SESSION_BARS)]
+        pool[10] = [(1.0, 1.03, 0.98, 1.0)]
+        mc = tm.simulate(pool, 100.0, 99.0, 102.0, 8, 20, replays=4, window=0)
+        self.assertEqual((mc["p_stop"], mc["p_target"], mc["p_both_touched"]), (1.0, 0.0, 1.0))
+        doc = machine(replays=500)
+        self.assertIn("Both stop and target inside one bar: ", "\n".join(tm.report(doc)))
+
+
 class Bars(unittest.TestCase):
     def setUp(self):
         self.result = tm.chart_result(TEXT, "TSLA")
@@ -452,7 +506,10 @@ class Plans(unittest.TestCase):
         # stop 362.00, 2R target 368.54: 33.5 % vs 62.4 % looks lopsided, but 2R only needs a third
         doc = machine(plan(stop=362.0, target=368.54, stop_rule="pct"))
         m = doc["mc"]
-        self.assertEqual((m["r_at_target"], m["p_target"], m["p_stop"], m["avg_R"]), (2.0, 0.3345, 0.6238, 0.068))
+        # avg_R was +0.068 while every stop filled at exactly -1R; 0.43 % of the replays gap through the
+        # 362.00 stop and fill at the bar's open, which takes it to +0.067 (the draws are unchanged)
+        self.assertEqual((m["r_at_target"], m["p_target"], m["p_stop"], m["avg_R"]), (2.0, 0.3345, 0.6238, 0.067))
+        self.assertEqual((m["p_stop_gap"], m["avg_stop_R"]), (0.0043, -1.001))
         self.assertEqual(doc["verdict"], tm.INCONCLUSIVE + ". The target came first in 34.9 % of the replays that "
                                          "hit one side; 59 past sessions give a 95 % interval of 24.0 % to 47.6 %, "
                                          "and break-even is 33.3 %.")
