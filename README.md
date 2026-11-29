@@ -76,7 +76,8 @@ or in the `SEC_USER_AGENT` environment variable.
 ## How to use it
 
 Everything lands in a `trader/` folder in your project, and each skill reads
-what the last one wrote:
+what the last one wrote (the files, their fields and their `schema` version are in
+[SCHEMAS.md](SCHEMAS.md)):
 
 ```
 scanner -> news -> entry -> exit -> timemachine -> budget -> risk -> broker   (one trade)
@@ -211,6 +212,8 @@ trader-alerts/      SKILL.md, alerts.py, alerts.example.json
 trader-analyst/     SKILL.md, facts.py, metrics.example.json
 trader-pelosi/      SKILL.md, ptr.py
 tests/              unittest suite + offline fixtures
+tools/              the shared blocks the sync script copies into each script
+SCHEMAS.md          the JSON files the skills pass to each other, and their versioning
 ```
 
 MIT. Made by [Jake Schincariol](https://opusjake.ai).

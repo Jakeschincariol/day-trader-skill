@@ -52,6 +52,28 @@ import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 
+
+# >>> schema-version (generated from tools/schema_block.py by tools/sync_calendar.py; edit it there, not here)
+# The files the skills pass to each other carry a top-level "schema" number (see SCHEMAS.md).
+# A file without the key is version 1 (older files). A newer or malformed number is refused.
+SCHEMA_VERSION = 1
+
+
+def schema_problem(doc, what):
+    """None when this tool may read doc, else a message naming `what` (the file) to show the user."""
+    if not isinstance(doc, dict) or "schema" not in doc:
+        return None
+    v = doc["schema"]
+    if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+        return ("%s has \"schema\": %s, which is not a whole number from 1 up. Not guessing what it "
+                "means: fix or remove that key (this tool writes schema %d)." % (what, json.dumps(v), SCHEMA_VERSION))
+    if v > SCHEMA_VERSION:
+        return ("%s is schema %d, but this tool only knows schema %d (the file was written by a newer "
+                "day-trader-skill). Update the plugin before using this file; not guessing at a newer format."
+                % (what, v, SCHEMA_VERSION))
+    return None
+# <<< schema-version
+
 YAHOO = "https://feeds.finance.yahoo.com/rss/2.0/headline?s=%s&region=US&lang=en-US"
 CHART = "https://%s.finance.yahoo.com/v8/finance/chart/%s?range=1d&interval=5m"
 SEC_FEED = ("https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=%s&type=%s"
@@ -118,10 +140,15 @@ def to_eastern(utc):
 
 # ---------------------------------------------------------------- inputs
 
-def load_json(path):
+def load_json(path, versioned=True):
+    """versioned=False for this script's own state file, which carries no schema."""
     if path and os.path.isfile(path):
         with open(path, encoding="utf-8") as fh:
-            return json.load(fh)
+            doc = json.load(fh)
+        problem = schema_problem(doc, path) if versioned else None
+        if problem:
+            raise NewsError(problem)
+        return doc
     return None
 
 
@@ -479,6 +506,14 @@ def _json_ready(items):
 
 
 def main(argv=None):
+    try:
+        return _main(argv)
+    except NewsError as exc:
+        print("news: %s" % exc, file=sys.stderr)
+        return 2
+
+
+def _main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--tickers", nargs="*", help="default: watchlist + plan + portfolio")
     ap.add_argument("--portfolio", default="trader/portfolio.json")
@@ -510,7 +545,7 @@ def main(argv=None):
               "trader/watchlist.json).", file=sys.stderr)
         return 2
     now = parse_time(args.now) if args.now else _dt.datetime.now(_dt.timezone.utc)
-    state = load_json(args.state) or {}
+    state = load_json(args.state, versioned=False) or {}
     errors = []
     ua = sec_user_agent(args.user_agent, args.config)
     sec = not args.no_sec

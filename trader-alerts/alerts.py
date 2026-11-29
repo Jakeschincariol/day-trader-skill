@@ -57,6 +57,28 @@ import time
 import urllib.error
 import urllib.request
 
+
+# >>> schema-version (generated from tools/schema_block.py by tools/sync_calendar.py; edit it there, not here)
+# The files the skills pass to each other carry a top-level "schema" number (see SCHEMAS.md).
+# A file without the key is version 1 (older files). A newer or malformed number is refused.
+SCHEMA_VERSION = 1
+
+
+def schema_problem(doc, what):
+    """None when this tool may read doc, else a message naming `what` (the file) to show the user."""
+    if not isinstance(doc, dict) or "schema" not in doc:
+        return None
+    v = doc["schema"]
+    if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+        return ("%s has \"schema\": %s, which is not a whole number from 1 up. Not guessing what it "
+                "means: fix or remove that key (this tool writes schema %d)." % (what, json.dumps(v), SCHEMA_VERSION))
+    if v > SCHEMA_VERSION:
+        return ("%s is schema %d, but this tool only knows schema %d (the file was written by a newer "
+                "day-trader-skill). Update the plugin before using this file; not guessing at a newer format."
+                % (what, v, SCHEMA_VERSION))
+    return None
+# <<< schema-version
+
 UA = "Mozilla/5.0 (compatible; day-trader-skill/2.0; +https://github.com/Jakeschincariol/day-trader-skill)"
 PAUSE = 0.5    # seconds between requests: be polite to free endpoints
 BACKOFF = 2.0  # seconds to wait before the one retry after a 429
@@ -391,6 +413,11 @@ def write_prices(path, quotes, now_utc, source):
                 old = json.load(fh)
         except (ValueError, OSError):
             old = {}
+        problem = schema_problem(old, path)
+        if problem:
+            raise AlertError(problem)
+        if not isinstance(old, dict):
+            old = {}
     prices = dict(old.get("prices", {}))
     detail = dict(old.get("detail", {}))
     stamp = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -398,7 +425,7 @@ def write_prices(path, quotes, now_utc, source):
         prices[s] = q["price"]
         detail[s] = {"prev_close": q.get("prev_close"), "time": q.get("time"), "source": q.get("source"),
                      "fetched": stamp}
-    doc = {"as_of": stamp, "source": source,
+    doc = {"schema": SCHEMA_VERSION, "as_of": stamp, "source": source,
            "note": ("Delayed quotes for alerts and sizing checks. Your broker's price is the one that fills. "
                     "detail.fetched is when each price was read."),
            "prices": prices, "detail": detail}
@@ -417,14 +444,20 @@ def _write(path, doc):
     os.replace(tmp, path)
 
 
-def _read(path, default):
+def _read(path, default, versioned=False):
+    """versioned=True for the shared contract files (portfolio, plan, config); the alert rules
+    and the alerts state file are this script's own and carry no schema."""
     if not path or not os.path.exists(path):
         return default
     try:
         with open(path, encoding="utf-8") as fh:
-            return json.load(fh)
+            doc = json.load(fh)
     except ValueError as e:
         raise AlertError("%s is not valid JSON: %s" % (path, e))
+    problem = schema_problem(doc, path) if versioned else None
+    if problem:
+        raise AlertError(problem)
+    return doc
 
 
 # ---------------------------------------------------------------- rules
@@ -580,10 +613,10 @@ def rules_from_plan(plan, cfg_flat_by=None):
 
 def holdings(a):
     syms = []
-    pf = _read(a.portfolio, {})
+    pf = _read(a.portfolio, {}, versioned=True)
     for p in pf.get("positions", []) if isinstance(pf, dict) else []:
         syms.append(str(p.get("ticker") or p.get("symbol") or "").upper())
-    plan = _read(a.plan, {})
+    plan = _read(a.plan, {}, versioned=True)
     if isinstance(plan, dict) and plan.get("symbol"):
         syms.append(str(plan["symbol"]).upper())
     return [s for s in syms if s]
@@ -681,10 +714,10 @@ def cmd_add(a):
     doc = _read(a.rules, {"rules": []})
     doc.setdefault("rules", [])
     if a.from_plan:
-        plan = _read(a.plan, None)
+        plan = _read(a.plan, None, versioned=True)
         if plan is None:
             raise AlertError("no plan at %s (run trader-exit first)" % a.plan)
-        cfg = _read(a.config, {}) if a.config else {}
+        cfg = _read(a.config, {}, versioned=True) if a.config else {}
         new = rules_from_plan(plan, (cfg or {}).get("flat_by"))
         ids = {r["id"] for r in new}
         doc["rules"] = [r for r in doc["rules"] if r.get("id") not in ids] + new

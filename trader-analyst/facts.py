@@ -50,6 +50,28 @@ import time
 import urllib.error
 import urllib.request
 
+
+# >>> schema-version (generated from tools/schema_block.py by tools/sync_calendar.py; edit it there, not here)
+# The files the skills pass to each other carry a top-level "schema" number (see SCHEMAS.md).
+# A file without the key is version 1 (older files). A newer or malformed number is refused.
+SCHEMA_VERSION = 1
+
+
+def schema_problem(doc, what):
+    """None when this tool may read doc, else a message naming `what` (the file) to show the user."""
+    if not isinstance(doc, dict) or "schema" not in doc:
+        return None
+    v = doc["schema"]
+    if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+        return ("%s has \"schema\": %s, which is not a whole number from 1 up. Not guessing what it "
+                "means: fix or remove that key (this tool writes schema %d)." % (what, json.dumps(v), SCHEMA_VERSION))
+    if v > SCHEMA_VERSION:
+        return ("%s is schema %d, but this tool only knows schema %d (the file was written by a newer "
+                "day-trader-skill). Update the plugin before using this file; not guessing at a newer format."
+                % (what, v, SCHEMA_VERSION))
+    return None
+# <<< schema-version
+
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK%s.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK%s.json"
@@ -81,9 +103,13 @@ def user_agent(cli=None, config="trader/config.json"):
     if not ua and config and os.path.isfile(config):
         try:
             with open(config, encoding="utf-8") as fh:
-                ua = str(json.load(fh).get("sec_user_agent") or "").strip()
+                doc = json.load(fh)
         except (OSError, ValueError):
-            ua = ""
+            doc = {}
+        problem = schema_problem(doc, config)
+        if problem:
+            raise FactsError(problem)
+        ua = str(doc.get("sec_user_agent") or "").strip() if isinstance(doc, dict) else ""
     if not ua or "@" not in ua or PLACEHOLDER in ua:
         return None
     return ua
@@ -482,7 +508,11 @@ def main(argv=None):
     if not args.tickers and not args.cik:
         ap.print_help()
         return 2
-    ua = user_agent(args.user_agent, args.config)
+    try:
+        ua = user_agent(args.user_agent, args.config)
+    except FactsError as exc:
+        print("facts: %s" % exc, file=sys.stderr)
+        return 2
     if not ua and not args.offline:
         print("facts: " + UA_HELP, file=sys.stderr)
         return 2

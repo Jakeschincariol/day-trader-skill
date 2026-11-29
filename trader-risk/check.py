@@ -67,6 +67,28 @@ import os
 import re
 import sys
 
+
+# >>> schema-version (generated from tools/schema_block.py by tools/sync_calendar.py; edit it there, not here)
+# The files the skills pass to each other carry a top-level "schema" number (see SCHEMAS.md).
+# A file without the key is version 1 (older files). A newer or malformed number is refused.
+SCHEMA_VERSION = 1
+
+
+def schema_problem(doc, what):
+    """None when this tool may read doc, else a message naming `what` (the file) to show the user."""
+    if not isinstance(doc, dict) or "schema" not in doc:
+        return None
+    v = doc["schema"]
+    if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+        return ("%s has \"schema\": %s, which is not a whole number from 1 up. Not guessing what it "
+                "means: fix or remove that key (this tool writes schema %d)." % (what, json.dumps(v), SCHEMA_VERSION))
+    if v > SCHEMA_VERSION:
+        return ("%s is schema %d, but this tool only knows schema %d (the file was written by a newer "
+                "day-trader-skill). Update the plugin before using this file; not guessing at a newer format."
+                % (what, v, SCHEMA_VERSION))
+    return None
+# <<< schema-version
+
 DEFAULTS = {
     "budget": None, "cash_buffer_pct": 10, "max_position_pct": 75, "max_order_usd": 4000,
     "min_order_usd": 5, "max_loss_per_trade_usd": 50, "max_daily_loss_usd": 150, "max_trades_per_day": 3,
@@ -318,9 +340,13 @@ def read_json(path, what, required=True):
         return None
     try:
         with open(path, encoding="utf-8") as fh:
-            return json.load(fh)
+            doc = json.load(fh)
     except json.JSONDecodeError as e:
         raise RiskError("%s is not valid JSON: %s" % (path, e))
+    problem = schema_problem(doc, path)
+    if problem:
+        raise RiskError(problem)
+    return doc
 
 
 def fingerprint(order):
@@ -811,7 +837,7 @@ def load_prices(pdoc):
     as_of = parse_utc(pdoc.get("as_of"))
     detail = pdoc.get("detail") or {}
     for s, p in prices.items():
-        if _f(p) is None:
+        if _f(p) is None or (prices is pdoc and s == "schema"):   # a bare {TICKER: price} file may carry the key
             continue
         s = str(s).upper()
         out[s] = float(p)
@@ -854,7 +880,8 @@ def main(argv=None):
             d = os.path.dirname(a.out)
             if d:
                 os.makedirs(d, exist_ok=True)
-            rec = dict(res)
+            rec = {"schema": SCHEMA_VERSION}
+            rec.update(res)
             rec["checked_at"] = datetime.datetime.now(datetime.timezone.utc).replace(
                 microsecond=0, tzinfo=None).strftime("%Y-%m-%dT%H:%M:%SZ")
             rec["orders_file"] = a.orders
