@@ -3353,6 +3353,300 @@ def risk_from_history(positions, targets=None, monthly=0.0):
             "standIns": {k: {"symbol": v, "name": STAND_IN_NAME.get(v, v)} for k, v in STAND_IN.items()}}
 
 
+# ---------------------------------------------------------------- ETF look-through, refreshed from Yahoo (top 10 holdings)
+
+LOOKTHROUGH_EXTRA = {  # indexes not in etf_lookthrough.json; their weights come from Yahoo only
+    "World health care": {"funds": ["XDWH.DE", "XDWH.L", "WHEA.L", "IXJ"], "weights": {}},
+    "US health care": {"funds": ["IUHC.L", "XLV", "VHT"], "weights": {}},
+    "Semiconductors (US-listed)": {"funds": ["VVSM.DE", "SMH", "SOXX"], "weights": {}},
+    "Global semiconductors": {"funds": ["SEC0.DE", "SEMI.L"], "weights": {}},
+    "Emerging markets": {"funds": ["IS3N.DE", "EIMI.L", "EEM", "IEMG"], "weights": {}},
+}
+LOOKTHROUGH_MORE_FUNDS = {"World": ["EUNL.DE", "SPYI.DE", "IMIE.PA", "URTH", "IWDA.L"]}
+
+
+def _top_holdings(sym):
+    """{symbol: % of the fund} for a fund's 10 largest holdings (Yahoo), or raises."""
+    def load():
+        d = yahoo_summary(sym, "topHoldings")
+        rows = ((d or {}).get("topHoldings") or {}).get("holdings") or []
+        out = {}
+        for h in rows:
+            t = (h.get("symbol") or "").strip().upper()
+            pct = (h.get("holdingPercent") or {}).get("raw")
+            if t and isinstance(pct, (int, float)) and pct > 0:
+                out[t] = round(100 * pct, 2)
+        if len(out) < 3:
+            raise ValueError("no holdings for %s" % sym)
+        return out
+    return cached(("tophold", sym), 24 * 3600, load)
+
+
+def lookthrough_live():
+    """The look-through table: what's inside each index fund. Weights are refreshed daily from the top 10 holdings
+    of the first fund Yahoo knows; the built-in list (etf_lookthrough.json) is the fallback."""
+    out = {"note": LOOKTHROUGH.get("note"), "asOf": LOOKTHROUGH.get("asOf"), "indexes": {}}
+    idx = {k: dict(v) for k, v in LOOKTHROUGH.get("indexes", {}).items()}
+    for k, v in LOOKTHROUGH_EXTRA.items():
+        idx.setdefault(k, dict(v))
+    for k, more in LOOKTHROUGH_MORE_FUNDS.items():
+        if k in idx:
+            idx[k]["funds"] = list(dict.fromkeys(list(idx[k]["funds"]) + more))
+
+    def refresh(item):
+        name, v = item
+        for f in v["funds"]:
+            try:
+                return name, f, _top_holdings(f)
+            except Exception:
+                continue
+        return name, None, None
+    for name, fund, w in POOL.map(refresh, list(idx.items())):
+        v = dict(idx[name])
+        if w:
+            v.update(weights=w, source="top 10 holdings of %s (Yahoo, daily)" % fund, live=True)
+        elif v.get("weights"):
+            v.update(source="built-in list (%s)" % (LOOKTHROUGH.get("asOf") or "older"), live=False)
+        else:
+            continue  # an extra index with no data at all: leave it out
+        out["indexes"][name] = v
+    if any(v.get("live") for v in out["indexes"].values()):
+        out["asOf"] = time.strftime("%Y-%m-%d")
+    return out
+
+# ---------------------------------------------------------------- insiders buying with their own money, and what famous funds hold (13F)
+
+def _us_date(s):
+    """'11/19/2026' -> '2026-11-19' (None if it doesn't parse)."""
+    try:
+        m, d, y = (int(x) for x in str(s).split("/"))
+        return "%04d-%02d-%02d" % (y, m, d)
+    except (ValueError, TypeError):
+        return None
+
+
+def _nas_sym(sym):
+    return sym.upper().replace(".", "-") if re.match(r"^[A-Z]+\.[A-Z]$", sym.upper()) else sym.upper()
+
+
+def parse_insiders(d, today=None):
+    """Nasdaq insider-trades answer -> open-market buys (Form 4 'Buy' rows: an insider putting their own money in),
+    and sales in the last 12 months with the share planned in advance ('Automatic Sell', 10b5-1 plans).
+    Grants, option exercises and other 'non open market' rows are left out: they aren't a decision to buy."""
+    today = today or time.strftime("%Y-%m-%d")
+    t0 = _ts_day(today)
+    rows = (((d or {}).get("transactionTable") or {}).get("table") or {}).get("rows") or []
+    buys, sells, planned, sold_value = [], 0, 0, 0.0
+    for x in rows:
+        day = _us_date(x.get("lastDate"))
+        if not day:
+            continue
+        age = (t0 - _ts_day(day)) / 86400.0
+        if age > 366 or age < -2:
+            continue
+        kind = (x.get("transactionType") or "").strip().lower()
+        shares = money_num(x.get("sharesTraded")) or 0
+        price = money_num(x.get("lastPrice")) or 0
+        if kind == "buy":
+            buys.append({"date": day, "who": (x.get("insider") or "").title(), "role": x.get("relation") or "", "shares": int(shares),
+                         "price": r(price, 2) if price else None, "value": r(shares * price, 0) if price else None, "recent": age <= 92})
+        elif kind in ("sell", "automatic sell"):
+            sells += 1
+            planned += kind == "automatic sell"
+            sold_value += shares * price
+    b3 = [b for b in buys if b["recent"]]
+    v3 = sum(b["value"] or 0 for b in b3)
+    if b3:
+        note = "Insiders bought shares with their own money in the last 3 months (%d buy%s%s)." % (
+            len(b3), "s" if len(b3) > 1 else "", ", about $%s" % format(int(v3), ",") if v3 else "")
+    elif buys:
+        note = "Insiders bought shares in the last 12 months (%d buy%s), none in the last 3 months." % (len(buys), "s" if len(buys) > 1 else "")
+    else:
+        note = "No insider bought shares on the open market in the last 12 months. That's common at big tech companies, where staff are paid in shares."
+    return {"buys": buys[:8], "buys3m": len(b3), "buys12m": len(buys), "value3m": r(v3, 0), "sells12m": sells,
+            "plannedSellPct": round(100.0 * planned / sells) if sells else None, "soldValue12m": r(sold_value, 0), "note": note}
+
+
+def insiders(symbol):
+    sym = symbol.upper()
+    if "." in sym and not re.match(r"^[A-Z]+\.[A-Z]$", sym):
+        return {"symbol": sym, "available": False, "why": "Insider trades are shown for US-listed stocks only (Form 4 filings)."}
+
+    def load():
+        d = nasdaq("company/%s/insider-trades?limit=100&type=ALL&sortColumn=lastDate&sortOrder=DESC" % _nas_sym(sym), 6 * 3600)
+        out = parse_insiders(d)
+        out.update(symbol=sym, available=True)
+        return out
+    try:
+        return cached(("insiders", sym), 6 * 3600, load)
+    except Exception as e:
+        return {"symbol": sym, "available": False, "why": "Insider trades couldn't be loaded (%s)." % str(e)[:80]}
+
+
+# (Nasdaq institution id, name, who, style). Their 13F filings: US-listed shares held at the end of each quarter.
+FAMOUS_FUNDS = [
+    ("54239", "Berkshire Hathaway", "Warren Buffett's company", "Value"),
+    ("1309321", "Situational Awareness", "Leopold Aschenbrenner, an AI-focused fund", "AI"),
+    ("874341", "Altimeter", "Brad Gerstner, tech and AI", "Tech"),
+    ("84430", "Coatue", "Philippe Laffont, tech", "Tech"),
+    ("98158", "Tiger Global", "Chase Coleman, tech", "Tech"),
+    ("732563", "Whale Rock", "Alex Sacerdote, tech", "Tech"),
+    ("909492", "ARK Invest", "Cathie Wood, disruptive tech", "Tech"),
+    ("873832", "Duquesne Family Office", "Stanley Druckenmiller", "Macro"),
+    ("986959", "Appaloosa", "David Tepper", "Value"),
+    ("64690", "Baillie Gifford", "Edinburgh, long-term growth", "Growth"),
+    ("899680", "Fundsmith", "Terry Smith, quality companies", "Quality"),
+    ("683405", "Pershing Square", "Bill Ackman", "Value"),
+    ("1077691", "D1 Capital", "Dan Sundheim", "Growth"),
+    ("958062", "Dragoneer", "Marc Stad, growth", "Growth"),
+    ("51462", "Lone Pine", "founded by Stephen Mandel", "Growth"),
+    ("72854", "Viking Global", "founded by Andreas Halvorsen", "Growth"),
+    ("41160", "Third Point", "Dan Loeb", "Activist"),
+    ("35125", "Soros Fund Management", "George Soros's firm", "Macro"),
+    ("699510", "Bridgewater", "founded by Ray Dalio", "Macro"),
+    ("63203", "Renaissance Technologies", "founded by Jim Simons, computer-driven", "Quant"),
+]
+FUND_STALE_DAYS = 200  # a last report older than this: the fund has stopped filing (or files late)
+
+
+def _pct_change(s):
+    """Nasdaq change column: 'New', 'Sold Out', 'UNCH', '(5.696)' or '22.544' -> (kind, %)."""
+    s = (s or "").strip()
+    if s.lower() == "new":
+        return "new", None
+    if s.lower().startswith("sold"):
+        return "sold", -100.0
+    if s.upper() == "UNCH" or not s:
+        return "same", 0.0
+    neg = s.startswith("(") and s.endswith(")")
+    try:
+        v = float(s.strip("()").replace(",", ""))
+    except ValueError:
+        return "same", 0.0
+    v = -v if neg else v
+    return ("added" if v > 0 else "cut" if v < 0 else "same"), round(v, 1)
+
+
+def _report_date(s):
+    m = re.search(r"([A-Z][a-z]{2}) (\d{1,2}), (\d{4})", s or "")
+    if not m:
+        return None
+    try:
+        return time.strftime("%Y-%m-%d", time.strptime("%s %s %s" % m.groups(), "%b %d %Y"))
+    except ValueError:
+        return None
+
+
+def parse_fund(total, new=None, sold=None, today=None):
+    """Nasdaq institution answers (all positions by size, new ones, sold-out ones) -> one fund's quarter."""
+    today = today or time.strftime("%Y-%m-%d")
+    stats = (total or {}).get("positionStatistics") or {}
+    num = lambda k: money_num(((stats.get(k) or {}).get("value")))
+    tot_m = num("TotalMktValue")
+    tot = tot_m * 1e6 if tot_m else None
+
+    def rows_of(d):
+        out = []
+        for x in (((d or {}).get("institutionPositions") or {}).get("table") or {}).get("rows") or []:
+            parts = (x.get("url") or "").strip("/").split("/")  # /market-activity/stocks|etf|funds-and-etfs/<symbol>/...
+            sym = parts[2].upper() if len(parts) > 2 and parts[0] == "market-activity" and parts[2] else None
+            kind, ch = _pct_change(x.get("pctChange"))
+            val = (money_num(x.get("value")) or 0) * 1000
+            out.append({"symbol": sym, "name": (x.get("company") or "").title(), "cls": x.get("class") or "", "value": r(val, 0),
+                        "pct": r(100 * val / tot, 1) if tot else None, "change": kind, "changePct": ch,
+                        "shares": int(money_num(x.get("sharesHeld")) or 0)})
+        return out
+    rep = _report_date((total or {}).get("reportDate"))
+    return {"title": ((total or {}).get("title") or "").title(), "reportDate": rep,
+            "stale": bool(rep and (_ts_day(today) - _ts_day(rep)) / 86400.0 > FUND_STALE_DAYS),
+            "totalValue": r(tot, 0) if tot else None, "positions": int(num("TotalPositions") or 0),
+            "newCount": int(num("NewPositions") or 0), "soldCount": int(num("SoldOutPositions") or 0),
+            "added": int(num("IncreasedPositions") or 0), "cut": int(num("DecreasedPositions") or 0),
+            "top": rows_of(total), "new": rows_of(new), "sold": rows_of(sold)}
+
+
+def fund_portfolio(fid):
+    meta = next((f for f in FAMOUS_FUNDS if f[0] == fid), None)
+    if not meta:
+        raise ValueError("unknown fund")
+
+    def load():
+        q = "company/%s/institutional-holdings?limit=%d&type=%s&sortColumn=value&sortOrder=DESC"
+        total = nasdaq(q % (fid, 50, "TOTAL"), 12 * 3600)
+        new = nasdaq(q % (fid, 25, "NEW"), 12 * 3600)
+        sold = nasdaq(q % (fid, 25, "SOLDOUT"), 12 * 3600)
+        out = parse_fund(total, new, sold)
+        out.update(id=fid, name=meta[1], who=meta[2], style=meta[3])
+        return out
+    return cached(("fund", fid), 12 * 3600, load)
+
+
+def famous_funds():
+    """Every famous fund's latest quarter, what several of them bought, and which funds stopped filing."""
+    def one(f):
+        try:
+            return fund_portfolio(f[0])
+        except Exception as e:
+            return {"id": f[0], "name": f[1], "who": f[2], "style": f[3], "error": str(e)[:100]}
+    funds = list(POOL.map(one, FAMOUS_FUNDS))
+    live = [f for f in funds if not f.get("error") and not f.get("stale")]
+    bought = {}
+    for f in live:
+        for p in f["new"] + [x for x in f["top"] if x["change"] in ("added",) and (x["changePct"] or 0) >= 10]:
+            if not p["symbol"]:
+                continue
+            b = bought.setdefault(p["symbol"], {"symbol": p["symbol"], "name": p["name"], "funds": [], "new": 0, "value": 0.0})
+            if f["name"] not in b["funds"]:
+                b["funds"].append(f["name"])
+                b["new"] += p["change"] == "new"
+                b["value"] += p["value"] or 0
+    sold = {}
+    for f in live:
+        for p in f["sold"]:
+            if p["symbol"]:
+                sold.setdefault(p["symbol"], {"symbol": p["symbol"], "name": p["name"], "funds": []})["funds"].append(f["name"])
+    rank = lambda d: sorted(d.values(), key=lambda x: (-len(x["funds"]), -x.get("value", 0)))
+    return {"funds": funds, "mostBought": [b for b in rank(bought) if len(b["funds"]) >= 2][:15],
+            "mostSold": [s for s in rank(sold) if len(s["funds"]) >= 2][:10],
+            "quarter": max((f["reportDate"] for f in live if f.get("reportDate")), default=None)}
+
+
+def funds_for_stock(symbol):
+    """Which famous funds hold this stock (and how they changed it last quarter), plus how all institutions moved."""
+    sym = symbol.upper()
+
+    def load():
+        d = nasdaq("company/%s/institutional-holdings?limit=2000&type=TOTAL&sortColumn=marketValue&sortOrder=DESC" % _nas_sym(sym), 12 * 3600, timeout=40)
+        names = {f[0]: f for f in FAMOUS_FUNDS}
+        held = []
+        for x in (((d.get("holdingsTransactions") or {}).get("table") or {}).get("rows") or []):
+            m = re.search(r"-(\d+)$", x.get("url") or "")
+            if not m or m.group(1) not in names:
+                continue
+            f = names[m.group(1)]
+            pct = (x.get("sharesChangePCT") or "").replace("%", "")
+            try:
+                ch = round(float(pct.replace(",", "")), 1)
+            except ValueError:
+                ch = None
+            shares = int(money_num(x.get("sharesHeld")) or 0)
+            chg = money_num(x.get("sharesChange")) or 0
+            held.append({"id": f[0], "name": f[1], "who": f[2], "date": _us_date(x.get("date")), "shares": shares,
+                         "value": r((money_num(x.get("marketValue")) or 0) * 1000, 0), "changePct": ch,
+                         "change": "new" if shares and chg == shares else "added" if chg > 0 else "cut" if chg < 0 else "same"})
+        act = {}
+        for blk in ("activePositions", "newSoldOutPositions"):
+            for x in ((d.get(blk) or {}).get("rows") or []):
+                act[x.get("positions")] = int(money_num(x.get("holders")) or 0)
+        own = ((d.get("ownershipSummary") or {}).get("SharesOutstandingPCT") or {}).get("value")
+        return {"symbol": sym, "available": True, "famous": held, "institutions": {
+            "ownedPct": own, "added": act.get("Increased Positions"), "cut": act.get("Decreased Positions"),
+            "new": act.get("New Positions"), "soldOut": act.get("Sold Out Positions"), "holders": act.get("Total Institutional Shares")}}
+    try:
+        return cached(("fundsfor", sym), 12 * 3600, load)
+    except Exception as e:
+        return {"symbol": sym, "available": False, "why": "Fund holdings couldn't be loaded (%s). US-listed stocks only." % str(e)[:80]}
+
 # ---------------------------------------------------------------- Revolut: import the statement file (no API exists)
 
 REVOLUT_FILE = os.path.join(HERE, ".revolut.json")  # git-ignored, stays on this computer
@@ -5413,7 +5707,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/fdb/status":
             return self.send_json(fdb_status())
         if path == "/api/lookthrough":
-            return self.send_json(LOOKTHROUGH)
+            return self.send_json(lookthrough_live())
         if path == "/api/quotes":
             return self.send_json(analyse_many(syms(q.get("symbols"))))
         if path == "/api/analysis":
@@ -5481,6 +5775,21 @@ class Handler(BaseHTTPRequestHandler):
                 ss = syms(q.get("symbols"))[:40]
                 return self.send_json({s: r for s, r in KP_POOL.map(lambda s: (s, key_person(s)), ss)})
             return self.send_json(key_person(q.get("symbol", "SPY")))
+        if path == "/api/insiders":
+            ss = syms(q.get("symbol"))
+            return self.send_json(insiders(ss[0]) if ss else {"available": False, "why": "no symbol"})
+        if path == "/api/fundsfor":
+            ss = syms(q.get("symbol"))
+            return self.send_json(funds_for_stock(ss[0]) if ss else {"available": False, "why": "no symbol"})
+        if path == "/api/funds":
+            if q.get("fresh"):
+                purge(lambda k: k[0] in ("fund", "fundsfor") or (k[0] == "nasdaq" and "institutional-holdings" in str(k[1])))
+            if q.get("id"):
+                try:
+                    return self.send_json(fund_portfolio(re.sub(r"\D", "", q.get("id"))[:10]))
+                except ValueError as e:
+                    return self.send_json({"error": str(e)}, 404)
+            return self.send_json(famous_funds())
         if path == "/api/ltbacktest":
             return self.send_json(lt_backtest(q.get("symbol", "SPY").upper()))
         if path == "/api/t212/dividends":

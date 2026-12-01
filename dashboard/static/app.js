@@ -701,6 +701,7 @@
         <div class="deep-box" id="deepBox"></div>
         <div class="legend dc-legend"><span><i style="background:#ec835a"></i>EMA 21 (fast average)</span><span><i style="background:#f0efec"></i>SMA 50 (slow average)</span><span><i class="dash"></i>Highest price of the period</span><span><b style="color:#199e70">E</b> results day (estimated from the price reaction)</span><span><b style="color:#3fcf3f">●</b> / <b style="color:#ff7a7a">●</b> momentum turned up from oversold / down from overbought</span></div>
         <p class="muted" style="font-size:12px;margin:6px 0 0">Momentum waves (WaveTrend 10/21) swing between about -100 and +100: below -53 is oversold, above +53 overbought. MACD (12/26/9) shows whether buyers (line above its signal) or sellers are in control; the bars show how strong. These are standard trader tools for timing, not a view on the business. Not advice.</p></div>
+      ${a.type === "EQUITY" ? `<div class="card" style="margin-top:16px" id="insCard"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="users"></i>Insiders and big funds</h2><span class="muted" style="font-size:12.5px">who is buying and selling ${esc(a.symbol)}</span></div><div id="insBox">${skeleton(3)}</div></div>` : ""}
       ${a.type === "EQUITY" ? `<div class="card" style="margin-top:16px" id="kpCard"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="user-round"></i>Key person risk</h2><span class="muted" style="font-size:12.5px">how much ${esc(a.symbol)} depends on one leader</span></div><div id="kpBox">${skeleton(4)}</div></div>` : ""}
       <div class="card" style="margin-top:16px"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="line-chart"></i>If you invest every month in ${esc(a.symbol)}</h2><span class="muted" style="font-size:12.5px">set your own amount</span></div><div id="stockFc">${skeleton(5)}</div></div>
       <div class="card" id="hourlyCard" style="margin-top:16px" hidden></div>
@@ -838,6 +839,11 @@
     }
 
     // ---- key person risk (information only: it does not change the buy advice)
+    if ($("#insBox") && window.Funds) {
+      const insBox = $("#insBox");
+      window.Funds.stockCard(insBox, a.symbol, () => rid === routeId && insBox.isConnected)
+        .catch((e) => { if (rid === routeId && insBox.isConnected) insBox.innerHTML = `<p class="muted">Insider and fund data unavailable: ${esc(e.message)}</p>`; });
+    }
     if ($("#kpBox")) {
       const kpBox = $("#kpBox"); // this page's box: a late answer must not draw on the next stock's page
       api("/api/keyperson?symbol=" + encodeURIComponent(a.symbol)).then((k) => { if (rid === routeId && kpBox.isConnected) keyPersonCard(kpBox, k); })
@@ -1342,6 +1348,11 @@
     current = await window.GrowthCash.page(view, params);
   };
 
+  pages.funds = async function () {
+    if (!window.Funds) { view.innerHTML = `<p class="error">Famous funds module missing.</p>`; return; }
+    await window.Funds.page(view);
+  };
+
   pages.momentum = async function (arg, params) {
     if (!window.Momentum) { view.innerHTML = `<p class="error">Momentum module missing.</p>`; return; }
     current = await window.Momentum.page(view, params);
@@ -1560,16 +1571,24 @@
   };
 
   // ------------------------------------------------------------ router
-  // phone: "More" in the bottom bar opens Compare, News, Market Map, Momentum, Growth & Cash
+  // phone: the bottom bar has 5 tabs; "More" opens one panel with every page marked hide-m in the menu
   const shade = document.createElement("div"); // dims the page; lives outside the bar so the bar's blur can't trap it
   shade.className = "more-shade"; shade.hidden = true; document.body.appendChild(shade);
-  const closeMore = () => { const nav = $("#tabs"), btn = $("#tabMore"); if (nav) nav.classList.remove("more-open"); if (btn) btn.setAttribute("aria-expanded", "false"); shade.hidden = true; };
+  const panel = document.createElement("nav");
+  panel.className = "more-panel"; panel.id = "morePanel"; panel.hidden = true; panel.setAttribute("aria-label", "More pages"); document.body.appendChild(panel);
+  const closeMore = () => { const nav = $("#tabs"), btn = $("#tabMore"); if (nav) nav.classList.remove("more-open"); if (btn) btn.setAttribute("aria-expanded", "false"); shade.hidden = true; panel.hidden = true; };
+  const openMore = () => {
+    const nav = $("#tabs"), btn = $("#tabMore");
+    panel.innerHTML = $$("#tabs a.hide-m").map((x) => `<a href="${esc(x.getAttribute("href"))}" data-tab="${esc(x.dataset.tab)}"${x.classList.contains("active") ? ` class="active" aria-current="page"` : ""}>${x.innerHTML}</a>`).join("");
+    nav.classList.add("more-open"); btn.setAttribute("aria-expanded", "true"); shade.hidden = false; panel.hidden = false;
+    const first = $("a", panel); if (first) first.focus();
+  };
   document.addEventListener("click", (e) => {
     const nav = $("#tabs"), btn = $("#tabMore");
     if (!nav || !btn) return;
-    if (e.target.closest("#tabMore")) { const open = nav.classList.toggle("more-open"); btn.setAttribute("aria-expanded", String(open)); shade.hidden = !open; return; }
+    if (e.target.closest("#tabMore")) { if (nav.classList.contains("more-open")) closeMore(); else openMore(); return; }
     // a tap outside the open menu only closes it: it must not also open whatever is underneath
-    if (nav.classList.contains("more-open") && !e.target.closest("#tabs a")) { e.preventDefault(); e.stopPropagation(); closeMore(); }
+    if (nav.classList.contains("more-open") && !e.target.closest("#tabs a, #morePanel a")) { e.preventDefault(); e.stopPropagation(); closeMore(); }
   }, true);
   document.addEventListener("keydown", (e) => { const nav = $("#tabs"); if (e.key === "Escape" && nav && nav.classList.contains("more-open")) { closeMore(); const b = $("#tabMore"); if (b) b.focus(); } });
   async function route() {
@@ -1582,7 +1601,7 @@
     const tab = { stock: "markets" }[page] || page;
     const nav = $("#tabs");
     closeMore();
-    nav.classList.toggle("more-active", ["compare", "news", "map", "momentum", "growthcash"].includes(tab));
+    nav.classList.toggle("more-active", !!$(`#tabs a.hide-m[data-tab="${tab}"]`));
     $$("#tabs a").forEach((a) => { const on = a.dataset.tab === tab; a.classList.toggle("active", on); on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); });
     window.scrollTo(0, 0);
     const first = routeId === 1;

@@ -344,13 +344,13 @@
     const val = (p) => p.valueAcct || p.mv || 0;
     const total = positions.reduce((s, p) => s + val(p), 0) + (acct.free > 0 ? acct.free : 0);
     const fundIndex = (sym) => L && Object.entries(L.indexes).find(([, v]) => v.funds.includes(sym));
-    const exposure = {}, idxHeld = {};
+    const exposure = {}, idxHeld = {}, viaFunds = {}, direct = {};
     for (const p of positions) {
       const fi = fundIndex(p.symbol);
       if (fi) {
         idxHeld[fi[0]] = (idxHeld[fi[0]] || []).concat(p.symbol);
-        for (const [s, w] of Object.entries(fi[1].weights)) exposure[s] = (exposure[s] || 0) + val(p) * w / 100;
-      } else exposure[p.symbol] = (exposure[p.symbol] || 0) + val(p);
+        for (const [s, w] of Object.entries(fi[1].weights)) { exposure[s] = (exposure[s] || 0) + val(p) * w / 100; viaFunds[s] = (viaFunds[s] || 0) + val(p) * w / 100; }
+      } else { exposure[p.symbol] = (exposure[p.symbol] || 0) + val(p); direct[p.symbol] = (direct[p.symbol] || 0) + val(p); }
     }
     const tops = Object.entries(exposure).sort((a, b) => b[1] - a[1]).slice(0, 6);
     const rows = [];
@@ -359,6 +359,13 @@
     const top5 = 100 * sorted.slice(0, 5).reduce((s, p) => s + val(p), 0) / total;
     const big = tops[0];
     row("Biggest single company (incl. inside ETFs)", big ? `${td.esc(big[0])} · ${(100 * big[1] / total).toFixed(1)}%` : "–", !big || 100 * big[1] / total <= 10, "keep any one company under about 10%");
+    const inside = Object.entries(viaFunds).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    if (inside.length) {
+      const m0 = (x) => td.money(x, acct.ccy || td.settings().ccy || "EUR").replace(/[.,]\d\d(?=\D*$)/, "");
+      const both = inside.find(([s]) => direct[s]);
+      row("Inside your funds (their biggest holdings)", inside.map(([s, v]) => `${td.esc(s)} ${m0(v)}`).join(" · "), true,
+        both ? `${td.esc(both[0])} in total: ${m0(direct[both[0]] + both[1])} (${m0(direct[both[0]])} direct + ${m0(both[1])} through funds)` : "from each fund's 10 largest holdings, refreshed daily");
+    }
     const dupes = Object.entries(idxHeld).filter(([, v]) => v.length > 1);
     row("Funds tracking the same index", dupes.length ? dupes.map(([k, v]) => `${k}: ${v.join(" + ")}`).join("; ") : "none", !dupes.length, dupes.length ? "they hold the same shares: pick one (the reinvesting 'Acc' version suits long-term)" : "");
     if (idxHeld.World && (idxHeld["S&P 500"] || idxHeld["Nasdaq 100"])) row("World fund + US fund", "overlap", false, `about ${L.indexes.World.usShare}% of a world fund is already US shares`);

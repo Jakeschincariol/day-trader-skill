@@ -1669,3 +1669,99 @@ class EuroRiskFromHistory(unittest.TestCase):
     def test_no_holdings(self):
         with self.assertRaises(ValueError):
             srv.risk_from_history([], None, 0)
+
+
+class InsidersFundsLookthrough(unittest.TestCase):
+    """Open-market insider buys only, famous funds' quarters (13F via Nasdaq), and the self-updating ETF look-through."""
+
+    def test_only_open_market_buys_count(self):
+        d = {"transactionTable": {"table": {"rows": [
+            {"insider": "TAN LIP BU", "relation": "Officer", "lastDate": "11/02/2026", "transactionType": "Buy", "sharesTraded": "150,000", "lastPrice": "$64.73"},
+            {"insider": "A", "relation": "Director", "lastDate": "10/01/2026", "transactionType": "Acquisition (Non Open Market)", "sharesTraded": "9,000", "lastPrice": "$0.00"},
+            {"insider": "B", "relation": "Officer", "lastDate": "09/01/2026", "transactionType": "Automatic Sell", "sharesTraded": "1,000", "lastPrice": "$70.00"},
+            {"insider": "C", "relation": "Officer", "lastDate": "08/01/2026", "transactionType": "Sell", "sharesTraded": "500", "lastPrice": "$80.00"},
+            {"insider": "D", "relation": "Director", "lastDate": "03/01/2026", "transactionType": "Buy", "sharesTraded": "100", "lastPrice": "$40.00"},
+            {"insider": "E", "relation": "Director", "lastDate": "01/01/2024", "transactionType": "Buy", "sharesTraded": "100", "lastPrice": "$40.00"},
+        ]}}}
+        out = srv.parse_insiders(d, today="2026-12-01")
+        self.assertEqual((out["buys3m"], out["buys12m"]), (1, 2))  # the grant and the 2024 buy don't count
+        self.assertEqual(out["buys"][0]["who"], "Tan Lip Bu")
+        self.assertEqual(out["value3m"], 9709500)
+        self.assertEqual((out["sells12m"], out["plannedSellPct"]), (2, 50))
+        self.assertIn("own money in the last 3 months", out["note"])
+        none = srv.parse_insiders({"transactionTable": {"table": {"rows": []}}}, today="2026-12-01")
+        self.assertIn("No insider bought", none["note"])
+
+    def test_non_us_listing_has_no_insider_data(self):
+        self.assertFalse(srv.insiders("ASML.AS")["available"])
+
+    def test_change_column_and_report_date(self):
+        self.assertEqual(srv._pct_change("New"), ("new", None))
+        self.assertEqual(srv._pct_change("UNCH"), ("same", 0.0))
+        self.assertEqual(srv._pct_change("(5.696)"), ("cut", -5.7))
+        self.assertEqual(srv._pct_change("22.544"), ("added", 22.5))
+        self.assertEqual(srv._pct_change("Sold Out")[0], "sold")
+        self.assertEqual(srv._report_date("Report last updated Sep 30, 2026"), "2026-09-30")
+
+    def _fund(self, rows, new=(), sold=(), date="Sep 30, 2026"):
+        mk = lambda rs: {"institutionPositions": {"table": {"rows": [
+            {"company": n, "url": "/market-activity/%s/%s/institutional-holdings" % (k, t), "class": "COM", "value": v, "pctChange": c, "sharesHeld": "1,000"}
+            for t, n, v, c, k in rs]}}}
+        total = mk(rows)
+        total.update(title="TEST FUND LLC", reportDate="Report last updated " + date,
+                     positionStatistics={"TotalMktValue": {"value": "100"}, "TotalPositions": {"value": "3"}, "NewPositions": {"value": str(len(new))},
+                                         "SoldOutPositions": {"value": str(len(sold))}, "IncreasedPositions": {"value": "1"}, "DecreasedPositions": {"value": "1"}})
+        return total, mk(new), mk(sold)
+
+    def test_parse_fund(self):
+        t, n, s = self._fund([("aapl", "APPLE INC", "50,000", "UNCH", "stocks"), ("ivv", "ISHARES CORE S&P 500", "30,000", "(10.0)", "etf")],
+                             new=[("meta", "META PLATFORMS", "20,000", "New", "stocks")], sold=[("amd", "ADVANCED MICRO", "0", "Sold Out", "stocks")])
+        f = srv.parse_fund(t, n, s, today="2026-12-01")
+        self.assertEqual(f["top"][0]["symbol"], "AAPL")
+        self.assertEqual(f["top"][1]["symbol"], "IVV")  # funds held inside a portfolio keep their ticker too
+        self.assertEqual(f["top"][0]["pct"], 50.0)  # $50m of $100m
+        self.assertEqual((f["new"][0]["change"], f["sold"][0]["change"]), ("new", "sold"))
+        self.assertFalse(f["stale"])
+        old = srv.parse_fund(*self._fund([], date="Mar 31, 2026"), today="2026-12-01")
+        self.assertTrue(old["stale"])
+
+    def test_famous_funds_counts_buys_across_live_funds_only(self):
+        def fake(fid):
+            rows = {"1": [("nvda", "NVIDIA", "10,000", "25.0", "stocks")], "2": [("nvda", "NVIDIA", "10,000", "New", "stocks")],
+                    "3": [("nvda", "NVIDIA", "10,000", "New", "stocks")]}.get(fid, [])
+            t, n, s = self._fund(rows, new=[r for r in rows if r[3] == "New"], date="Mar 31, 2026" if fid == "3" else "Sep 30, 2026")
+            out = srv.parse_fund(t, n, s, today="2026-12-01")
+            out.update(id=fid, name="Fund " + fid, who="", style="")
+            return out
+        old_ff, old_pf = srv.FAMOUS_FUNDS, srv.fund_portfolio
+        srv.FAMOUS_FUNDS = [("1", "Fund 1", "", ""), ("2", "Fund 2", "", ""), ("3", "Fund 3", "", "")]
+        srv.fund_portfolio = fake
+        try:
+            out = srv.famous_funds()
+        finally:
+            srv.FAMOUS_FUNDS, srv.fund_portfolio = old_ff, old_pf
+        nv = out["mostBought"][0]
+        self.assertEqual(nv["symbol"], "NVDA")
+        self.assertEqual(sorted(nv["funds"]), ["Fund 1", "Fund 2"])  # Fund 3's report is too old
+        self.assertEqual(nv["new"], 1)
+
+    def test_lookthrough_refreshes_and_falls_back(self):
+        old_th = srv._top_holdings
+
+        def fake(sym):
+            if sym in ("VUSA.L", "XDWH.DE"):
+                return {"NVDA": 7.5, "MSFT": 6.0, "AAPL": 6.5} if sym == "VUSA.L" else {"LLY": 12.0, "JNJ": 7.0, "ABBV": 5.6}
+            raise ValueError("none")
+        srv._top_holdings = fake
+        try:
+            lt = srv.lookthrough_live()
+        finally:
+            srv._top_holdings = old_th
+        idx = lt["indexes"]
+        self.assertTrue(idx["S&P 500"]["live"])
+        self.assertIn("VUSA.L", idx["S&P 500"]["source"])
+        self.assertFalse(idx["World"]["live"])  # no answer: the built-in weights stay
+        self.assertTrue(idx["World"]["weights"])
+        self.assertIn("EUNL.DE", idx["World"]["funds"])
+        self.assertEqual(idx["World health care"]["weights"]["LLY"], 12.0)
+        self.assertNotIn("Emerging markets", idx)  # an extra index without any data is left out
