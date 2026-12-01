@@ -275,7 +275,10 @@ which makes daily numbers look calmer than they are).
 `dashboard/DESIGN.md` describes the colours, type sizes, components and phone rules, so new pages look like the rest.
 On phones the bottom bar has five tabs (Home, Portfolio, Markets, Quality, More); More opens every other page. Table rows keep their
 column names, long Portfolio cards start folded (tap the title), and a section bar on the Portfolio page jumps to each card.
-**Colour-blind friendly colours** (footer button): blue for up, orange for down.
+**Interface colour** (palette button next to the bell; on phones More → Colours): pick a main colour (blue, purple, teal, pink or
+silver) for buttons, links and the page you're on, and a background (dark, black, navy or soft grey). Green, red and amber stay for up,
+down and warnings. **Colour-blind friendly colours** (in the same panel, or the footer button): blue for up, orange for down.
+The choice is saved in that browser, so choose once on the PC and once on the iPhone.
 
 ## Pages
 

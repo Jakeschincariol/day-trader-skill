@@ -325,10 +325,10 @@
     const all = val.concat(inv).filter((x) => x != null), lo = Math.min(...all), hi = Math.max(...all);
     const W = 800, H = 150, line = heroPath(val, W, H, lo, hi);
     el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Portfolio value against money put in">
-      <defs><linearGradient id="heroFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3987e5" stop-opacity=".32"/><stop offset="1" stop-color="#3987e5" stop-opacity="0"/></linearGradient></defs>
+      <defs><linearGradient id="heroFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--accent)" stop-opacity=".32"/><stop offset="1" style="stop-color:var(--accent)" stop-opacity="0"/></linearGradient></defs>
       <path d="${line} L${W} ${H} L0 ${H} Z" fill="url(#heroFill)"/>
       <path d="${heroPath(inv, W, H, lo, hi)}" fill="none" stroke="#9a9891" stroke-width="1.5" stroke-dasharray="5 5" vector-effect="non-scaling-stroke"/>
-      <path d="${line}" fill="none" stroke="#3987e5" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>`;
+      <path d="${line}" fill="none" style="stroke:var(--accent)" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>`;
   }
   async function homeHero() {
     const my = routeId;
@@ -1615,6 +1615,54 @@
     }));
   }
 
+  // ------------------------------------------------------------ interface colours: main colour and background (saved in this browser)
+  // green, red and amber mean up, down and "check this", so they aren't offered as main colours
+  const ACCENTS = [["blue", "Blue", "#4a95ee"], ["purple", "Purple", "#a084f5"], ["teal", "Teal", "#2bb3c8"], ["pink", "Pink", "#e26aa5"], ["silver", "Silver", "#c9c7bf"]];
+  const BGS = [["dark", "Dark", "#0d0d0d", "#1a1a19"], ["black", "Black", "#000000", "#111111"], ["navy", "Navy", "#0a1020", "#121a2c"], ["grey", "Soft grey", "#1b1c1e", "#26272a"]];
+  const themeNow = () => Object.assign({ accent: "blue", bg: "dark" }, store.get("theme", {}));
+  function applyTheme() {
+    const t = themeNow(), d = document.documentElement;
+    if (t.accent === "blue") d.removeAttribute("data-accent"); else d.setAttribute("data-accent", t.accent);
+    if (t.bg === "dark") d.removeAttribute("data-bg"); else d.setAttribute("data-bg", t.bg);
+    const m = document.querySelector('meta[name="theme-color"]');
+    if (m) m.setAttribute("content", (BGS.find((b) => b[0] === t.bg) || BGS[0])[2]);
+  }
+  applyTheme();
+  const themePanel = document.createElement("div");
+  themePanel.className = "theme-panel"; themePanel.id = "themePanel"; themePanel.hidden = true;
+  themePanel.setAttribute("role", "dialog"); themePanel.setAttribute("aria-label", "Interface colour");
+  document.body.appendChild(themePanel);
+  function drawThemePanel() {
+    const t = themeNow(), cb = !!store.get("cbColours", false);
+    themePanel.innerHTML = `<div class="tp-head"><b>Interface colour</b><button type="button" class="tp-x" aria-label="Close">×</button></div>
+      <p class="tp-k">Main colour <small>buttons, links, the page you're on</small></p>
+      <div class="tp-row" role="group" aria-label="Main colour">${ACCENTS.map(([id, name, col]) => `<button type="button" class="tp-sw" data-accent="${id}" aria-pressed="${t.accent === id}"><i style="background:${col}"></i>${name}</button>`).join("")}</div>
+      <p class="tp-k">Background</p>
+      <div class="tp-row" role="group" aria-label="Background">${BGS.map(([id, name, pg, card]) => `<button type="button" class="tp-bg" data-bg="${id}" aria-pressed="${t.bg === id}"><i style="background:${pg}"><b style="background:${card}"></b></i>${name}</button>`).join("")}</div>
+      <label class="tp-cb"><input type="checkbox" id="tpCb" ${cb ? "checked" : ""}> Colour-blind friendly up and down: blue and orange instead of green and red</label>
+      <p class="tp-note">Green, red and amber are kept for up, down and warnings. Saved in this browser; on the iPhone, choose again there.</p>`;
+  }
+  const openTheme = () => { closeTheme(); drawThemePanel(); themePanel.hidden = false; const b = $("#themeBtn"); if (b) b.setAttribute("aria-expanded", "true"); const f = $(".tp-sw[aria-pressed='true']", themePanel); if (f) f.focus(); };
+  function closeTheme() { themePanel.hidden = true; const b = $("#themeBtn"); if (b) b.setAttribute("aria-expanded", "false"); }
+  // the main colour is pure CSS; a new background or up/down colours also redraw the page, because charts read colours when drawn
+  const repaint = (redraw) => { applyTheme(); drawThemePanel(); if (redraw) route(); };
+  themePanel.addEventListener("click", (e) => {
+    const a = e.target.closest(".tp-sw"), g = e.target.closest(".tp-bg");
+    if (e.target.closest(".tp-x")) { closeTheme(); return; }
+    if (a) { store.set("theme", Object.assign(themeNow(), { accent: a.dataset.accent })); repaint(false); }
+    if (g) { store.set("theme", Object.assign(themeNow(), { bg: g.dataset.bg })); repaint(true); }
+  });
+  themePanel.addEventListener("change", (e) => {
+    if (e.target.id !== "tpCb") return;
+    store.set("cbColours", e.target.checked); applyCb(); route();
+  });
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("#themeBtn")) { if (themePanel.hidden) openTheme(); else closeTheme(); return; }
+    if (e.target.closest("[data-theme-open]")) { closeMore(); openTheme(); return; }
+    if (!themePanel.hidden && !e.composedPath().includes(themePanel)) closeTheme(); // the panel redraws on a choice: use the path, not the (detached) target
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !themePanel.hidden) { closeTheme(); const b = $("#themeBtn"); if (b && b.offsetParent) b.focus(); } });
+
   // ------------------------------------------------------------ colour-blind friendly colours (blue for up, orange for down)
   const applyCb = () => document.documentElement.classList.toggle("cb", !!store.get("cbColours", false));
   applyCb();
@@ -1635,7 +1683,9 @@
   const closeMore = () => { const nav = $("#tabs"), btn = $("#tabMore"); if (nav) nav.classList.remove("more-open"); if (btn) btn.setAttribute("aria-expanded", "false"); shade.hidden = true; panel.hidden = true; };
   const openMore = () => {
     const nav = $("#tabs"), btn = $("#tabMore");
-    panel.innerHTML = $$("#tabs a.hide-m").map((x) => `<a href="${esc(x.getAttribute("href"))}" data-tab="${esc(x.dataset.tab)}"${x.classList.contains("active") ? ` class="active" aria-current="page"` : ""}>${x.innerHTML}</a>`).join("");
+    panel.innerHTML = $$("#tabs a.hide-m").map((x) => `<a href="${esc(x.getAttribute("href"))}" data-tab="${esc(x.dataset.tab)}"${x.classList.contains("active") ? ` class="active" aria-current="page"` : ""}>${x.innerHTML}</a>`).join("") +
+      `<button type="button" class="more-theme" data-theme-open><i data-lucide="palette"></i>Colours</button>`;
+    if (window.lucide) window.lucide.createIcons();
     nav.classList.add("more-open"); btn.setAttribute("aria-expanded", "true"); shade.hidden = false; panel.hidden = false;
     const first = $("a", panel); if (first) first.focus();
   };
@@ -1644,7 +1694,7 @@
     if (!nav || !btn) return;
     if (e.target.closest("#tabMore")) { if (nav.classList.contains("more-open")) closeMore(); else openMore(); return; }
     // a tap outside the open menu only closes it: it must not also open whatever is underneath
-    if (nav.classList.contains("more-open") && !e.target.closest("#tabs a, #morePanel a")) { e.preventDefault(); e.stopPropagation(); closeMore(); }
+    if (nav.classList.contains("more-open") && !e.target.closest("#tabs a, #morePanel a, #morePanel button")) { e.preventDefault(); e.stopPropagation(); closeMore(); }
   }, true);
   document.addEventListener("keydown", (e) => { const nav = $("#tabs"); if (e.key === "Escape" && nav && nav.classList.contains("more-open")) { closeMore(); const b = $("#tabMore"); if (b) b.focus(); } });
   async function route() {

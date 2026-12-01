@@ -6,6 +6,12 @@ Tokens live at the top of `static/style.css`.
 ## 1. Theme and voice
 
 - Dark only. One page background, cards on top, nothing brighter than the text.
+- The reader can change the interface colour (palette button in the top bar; on phones More → Colours):
+  5 main colours (blue, purple, teal, pink, silver) set `--accent`, `--accent-strong` and `--accent-text`,
+  and 4 dark backgrounds (dark, black, navy, soft grey) set `--page`, `--surface-1..3`, `--grid` and `--axis`
+  through `html[data-accent]` and `html[data-bg]`. `static/theme.js` applies the saved choice before the page draws.
+  Green, red and amber are never main colours: they mean up, down and "check this".
+  New CSS must use these tokens (tints with `color-mix(in srgb, var(--accent) 18%, transparent)`), never a fixed blue or background.
 - Plain English for a reader whose second language is English: short sentences, no jargon
   ("its average of the last 2 months", not "50-day SMA"). Sentence case everywhere, no capital-letter labels.
 - Every number that is a guess says so ("not a forecast"). The site never places orders.

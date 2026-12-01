@@ -246,10 +246,10 @@
           formatter: (p) => (p.data.raw ? `{s|${p.name}}\n{v|${txt(p.data.raw)}}` : p.name),
           rich: { s: { fontSize: 14, fontWeight: 700, color: "#fff", lineHeight: 18 }, v: { fontSize: 11, color: "rgba(255,255,255,.85)", lineHeight: 14 } },
         },
-        itemStyle: { borderColor: "#0d0d0d", borderWidth: 1, gapWidth: 1 },
+        itemStyle: { borderColor: css("--page") || "#0d0d0d", borderWidth: 1, gapWidth: 1 },
         levels: [
-          { itemStyle: { borderColor: "#0d0d0d", borderWidth: 3, gapWidth: 3 } },
-          { itemStyle: { borderColor: "#0d0d0d", borderWidth: 1, gapWidth: 1 }, emphasis: { itemStyle: { borderColor: "#f0efec", borderWidth: 2 } } },
+          { itemStyle: { borderColor: css("--page") || "#0d0d0d", borderWidth: 3, gapWidth: 3 } },
+          { itemStyle: { borderColor: css("--page") || "#0d0d0d", borderWidth: 1, gapWidth: 1 }, emphasis: { itemStyle: { borderColor: "#f0efec", borderWidth: 2 } } },
         ],
       }],
     });
