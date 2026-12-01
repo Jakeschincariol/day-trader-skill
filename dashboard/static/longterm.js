@@ -636,8 +636,8 @@
           <div class="perf-tile"><div class="k">That is</div><div class="v num">${monthly ? (loss / monthly).toFixed(0) : "–"} months</div><div class="b">of your ${monthly ? m0(monthly) : "monthly"} savings</div></div>
           <div class="perf-tile"><div class="k">With your target mix</div><div class="v num ${lossT < loss ? "up" : ""}">−${m0(lossT)}</div><div class="b">${(100 * lossT / total).toFixed(0)}%: ${lossT < loss ? m0(loss - lossT) + " less" : "about the same"}</div></div>
         </div>
-        <table class="st-tbl"><thead><tr><th>Part</th><th class="r">Now</th><th class="r">Fall</th><th class="r">Loss</th></tr></thead><tbody>
-          ${BUCKETS.filter((b) => values[b.id]).map((b) => `<tr><td>${td.esc(b.name)}</td><td class="r num">${m0(values[b.id])}</td><td class="r num">−${sc.drop[b.id]}%</td><td class="r num down">−${m0(values[b.id] * sc.drop[b.id] / 100)}</td></tr>`).join("")}</tbody></table>
+        <div class="table-wrap"><table class="st-tbl"><thead><tr><th>Part</th><th class="r">Now</th><th class="r">Fall</th><th class="r">Loss</th></tr></thead><tbody>
+          ${BUCKETS.filter((b) => values[b.id]).map((b) => `<tr><td>${td.esc(b.name)}</td><td class="r num">${m0(values[b.id])}</td><td class="r num">−${sc.drop[b.id]}%</td><td class="r num down">−${m0(values[b.id] * sc.drop[b.id] / 100)}</td></tr>`).join("")}</tbody></table></div>
         <p class="muted" style="font-size:12px;margin:8px 0 0">Big falls are part of investing and the market has always recovered in the end, but a single theme can take many years (chip stocks after 2000 took about 15). The question is whether you could keep your monthly plan going through a fall this size. Not a forecast.</p>`;
       $$("#stPick button", el).forEach((b) => b.addEventListener("click", () => { pick = b.dataset.s; td.store.set("stressPick", pick); draw(); }));
     };

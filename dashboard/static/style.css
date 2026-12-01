@@ -1003,6 +1003,7 @@ details.fold-inline > summary { cursor: pointer; font-size: 14px; padding: 2px 0
 .st-tbl { width: 100%; }
 .st-tbl td, .st-tbl th { padding: 7px 8px; }
 .st-tbl .r { text-align: right; }
+@media (max-width: 760px) { .st-tbl td, .st-tbl th { padding: 6px 4px; } .st-tbl td:first-child { white-space: normal; } }
 .entry-theme { background: rgba(250,178,25,.14); }
 
 /* ---------- review fixes */
