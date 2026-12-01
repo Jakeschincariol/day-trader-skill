@@ -435,6 +435,7 @@
     ctx = c2;
     if (my !== routeId || !$("#today")) return;
     el.innerHTML = list.map((x, i) => row(x, res[i])).join("");
+    if (window.LT && window.LT.logAdvice) window.LT.logAdvice(list.map((x, i) => res[i] ? { symbol: x.symbol, verdict: window.LT.combined({ zone: res[i].zone, entry: res[i], theme: window.LT.themeFor(ctx, x.symbol), size: window.LT.sizeFor(ctx, x.symbol) }).key } : null));
     const m2 = await momP;
     (m2 ? m2.rows : []).forEach((r) => { if (!r.error) moms[r.symbol] = r; });
     if (my !== routeId || !$("#today") || !Object.keys(moms).length) return;
@@ -798,6 +799,7 @@
         const mom = await api(`/api/momentum?symbols=${encodeURIComponent(a.symbol)}&tf=d`).then((d) => d.rows[0]).catch(() => null);
         const v = window.LT.combined({ zone: (lp && lp.zone) || e.zone, entry: e, mom: mom && !mom.error ? mom : null, theme: window.LT.themeFor(ctx, a.symbol), size: window.LT.sizeFor(ctx, a.symbol) });
         if (!$("#entryStrip")) return;
+        if (window.LT.logAdvice) window.LT.logAdvice([{ symbol: a.symbol, verdict: v.key }]);
         s.className = "entry-strip " + v.tone; s.hidden = false;
         s.innerHTML = `<i data-lucide="crosshair"></i><span>Right moment to buy? <b>${esc(v.label)}</b></span><span class="muted">${esc(v.text)}${v.note ? " " + esc(v.note) : ""}</span>` +
           (lp && lp.score != null ? `<span class="muted">Long-term score <b>${lp.score}</b></span>` : "") + `<span class="go">Details ↓</span>`;
@@ -1009,6 +1011,7 @@
       </div>
       ${lt ? `<div class="card" style="margin-top:16px"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="scale"></i>Rebalancing tracker</h2><span class="muted" style="font-size:12.5px">your target mix and how to get there with new money</span></div><div id="rebalBox">${skeleton(5)}</div></div>` : ""}
       ${lt ? `<div class="card" style="margin-top:16px"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="activity"></i>Stress test</h2><span class="muted" style="font-size:12.5px">real past crashes, replayed on what you own today</span></div><div id="stressBox">${skeleton(4)}</div></div>
+      <div class="card" style="margin-top:16px"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="history"></i>How the advice did</h2><span class="muted" style="font-size:12.5px">this dashboard's own calls, checked later</span></div><div id="adviceBox">${skeleton(2)}</div></div>
       <div class="card" style="margin-top:16px"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="waves"></i>Where your ups and downs come from</h2><span class="muted" style="font-size:12.5px">share of money vs share of swings, and a bad month</span></div><div id="swingBox">${skeleton(4)}</div></div>` : ""}
       ${lt ? `<details class="card fold" style="margin-top:16px" id="pieCard" ${store.get("pieOpen", false) ? "open" : ""}><summary class="card-head"><h2><i data-lucide="pie-chart"></i>Pie optimizer</h2><span class="muted" style="font-size:12.5px">a percentage for each stock of a pie</span></summary><div id="pieBox"></div></details>` : ""}
       ${lt ? `<div class="grid g2" style="margin-top:16px">
@@ -1123,6 +1126,7 @@
         p.verdict = vd.v; p.verdictWhy = vd.why;
         p.alert = vd.v === "Trim" || vd.v === "Review thesis" ? vd.v : "OK";
       }
+      if (window.LT.logAdvice) window.LT.logAdvice(positions.map((p) => ({ symbol: p.symbol, verdict: p.verdict })));
       window.LT.plan($("#planBox"), positions, acctR, ltMap, () => pages.portfolio("", new URLSearchParams()));
       RF.divs = () => (t ? window.LT.dividends($("#divBox"), t.currency) : null);
       if (t) window.LT.dividends($("#divBox"), t.currency).then(() => stamp("divs"));
@@ -1136,6 +1140,7 @@
     const alerts = positions.filter((p) => p.alert && p.alert !== "OK").length;
     if (lt && window.LT && positions.length) window.LT.diversification($("#riskBox"), positions, acctR, ltMap);
     if (lt && window.LT && positions.length && $("#stressBox")) window.LT.stressTest($("#stressBox"), positions, acctR, ltMap).catch((e) => { $("#stressBox").innerHTML = `<p class="error">${esc(e.message)}</p>`; });
+    if (lt && window.LT && $("#adviceBox")) window.LT.adviceCard($("#adviceBox")).catch((e) => { if ($("#adviceBox")) $("#adviceBox").innerHTML = `<p class="muted">${esc(e.message)}</p>`; });
     if (lt && window.LT && positions.length && $("#swingBox")) window.LT.swingsCard($("#swingBox"), positions, acctR, ltMap).catch((e) => { if ($("#swingBox")) $("#swingBox").innerHTML = `<p class="error">${esc(e.message)}</p>`; });
     if (lt && window.LT && $("#pieBox")) { window.LT.pie($("#pieBox"), positions); $("#pieCard").addEventListener("toggle", (e) => store.set("pieOpen", e.target.open)); }
     if (lt && window.LT && positions.length && $("#rebalBox")) window.LT.rebalance($("#rebalBox"), positions, acctR, ltMap).catch((e) => { $("#rebalBox").innerHTML = `<p class="error">${esc(e.message)}</p>`; });

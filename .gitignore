@@ -12,4 +12,6 @@ dashboard/.fdb-equities.bz2
 dashboard/.fdb-equities.bz2.tmp
 dashboard/.fund-cache.json
 dashboard/.fund-cache.json.tmp
+dashboard/.advice-log.json
+dashboard/.advice-log.*.tmp
 dashboard/.fmp-cache.*.tmp

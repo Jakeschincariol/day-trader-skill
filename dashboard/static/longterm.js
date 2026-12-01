@@ -318,25 +318,57 @@
     const st = entry && entry.state;
     let v;
     if (zone === "Speculative" || zone === "Review thesis") {
-      v = { label: verdictLabel("Review thesis"), tone: "down", text: "Weak long-term score: check the reasons before adding; if you buy, keep it small, whatever the timing." };
+      v = { key: "Review thesis", label: verdictLabel("Review thesis"), tone: "down", text: "Weak long-term score: check the reasons before adding; if you buy, keep it small, whatever the timing." };
     } else if (size && !size.fund && size.weight > 20) {
-      v = { label: verdictLabel("Trim"), tone: "down", text: `${size.weight.toFixed(0)}% of your money is in this one company (more than 20%). Don't add; think about moving some of it to other parts.` };
+      v = { key: "Trim", label: verdictLabel("Trim"), tone: "down", text: `${size.weight.toFixed(0)}% of your money is in this one company (more than 20%). Don't add; think about moving some of it to other parts.` };
     } else if (theme && theme.over) {
-      v = { label: verdictLabel("Theme full"), tone: "flat", text: `${theme.name} is already ${theme.pct.toFixed(0)}% of your money (your limit is ${THEME_CAP}%). Put new money into other parts first; holding what you have is fine.` };
+      v = { key: "Theme full", label: verdictLabel("Theme full"), tone: "flat", text: `${theme.name} is already ${theme.pct.toFixed(0)}% of your money (your limit is ${THEME_CAP}%). Put new money into other parts first; holding what you have is fine.` };
     } else if (st === "falling" || st === "downtrend") {
-      v = { label: verdictLabel("Wait"), tone: "down", text: (entry.verdict && entry.verdict.text) || "Still falling: split your amount and keep most of it for lower prices." };
+      v = { key: "Wait", label: verdictLabel("Wait"), tone: "down", text: (entry.verdict && entry.verdict.text) || "Still falling: split your amount and keep most of it for lower prices." };
     } else if (zone === "Stretched") {
-      v = { label: verdictLabel("Pricey"), tone: "flat", text: "Priced above its usual range: keep to small regular amounts." };
+      v = { key: "Pricey", label: verdictLabel("Pricey"), tone: "flat", text: "Priced above its usual range: keep to small regular amounts." };
     } else if (zone === "Accumulate+" && (st === "pullback" || st === "steadying")) {
-      v = { label: verdictLabel("Accumulate+"), tone: "up", text: "A quality business that has come down and is no longer falling hard: a good month to add a bit more." };
+      v = { key: "Accumulate+", label: verdictLabel("Accumulate+"), tone: "up", text: "A quality business that has come down and is no longer falling hard: a good month to add a bit more." };
     } else {
-      v = { label: verdictLabel("Accumulate"), tone: "up", text: (entry && entry.verdict && entry.verdict.text) || "Nothing special: your regular monthly amount is fine." };
+      v = { key: "Accumulate", label: verdictLabel("Accumulate"), tone: "up", text: (entry && entry.verdict && entry.verdict.text) || "Nothing special: your regular monthly amount is fine." };
     }
     const m = mom && mom.setup;
     if (m === "fresh-buy" || m === "turning-up") v.note = st === "falling" || st === "downtrend" ? "Momentum has just turned up: an early sign only, the fall may not be over." : "Momentum has just turned up.";
     else if (m === "overbought" || m === "fresh-sell") v.note = "Momentum is high: a better price often comes later.";
     else if (m === "oversold-wait") v.note = "Momentum is still pointing down.";
     return v;
+  }
+
+  // ------------------------------------------------------------ track record of the advice (kept on this computer)
+  const logged = new Set();
+  /** Remember today's advice per stock (the server keeps one per stock, advice and month). Fire and forget. */
+  function logAdvice(list) {
+    const td = T();
+    const fresh = (list || []).filter((x) => x && x.symbol && x.verdict && !logged.has(x.symbol + "|" + x.verdict));
+    if (!fresh.length) return;
+    fresh.forEach((x) => logged.add(x.symbol + "|" + x.verdict));
+    td.post("/api/advice/log", { calls: fresh.map((x) => ({ symbol: x.symbol, verdict: x.verdict })) }).catch(() => {});
+  }
+  async function adviceCard(el) {
+    const td = T();
+    const d = await td.api("/api/advice/record");
+    const dt = (x) => x ? new Date(x + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "–";
+    if (!d.calls) { el.innerHTML = `<p class="muted">Nothing recorded yet. Each time you open Home, a stock page or this page, the advice is noted on this computer and checked 3, 6 and 12 months later against a world fund.</p>`; return; }
+    const hz = d.horizons || {};
+    const names = Object.keys(hz);
+    if (!names.length) {
+      el.innerHTML = `<p style="margin:0 0 6px">Recording since <b>${dt(d.since)}</b>: ${d.calls} calls on ${d.stocks} stocks.</p>
+        <p class="muted" style="margin:0;font-size:13px">First results on <b>${dt(d.firstResults)}</b>, 3 months after the first call. Each call is compared with ${td.esc(d.bench)} (a world fund) in euros over the same months.</p>`;
+      return;
+    }
+    const keys = ["Accumulate+", "Accumulate", "Pricey", "Wait", "Theme full", "Trim", "Review thesis", "Hold"];
+    const label = (k) => (window.LT && window.LT.verdictLabel) ? window.LT.verdictLabel(k) : k;
+    el.innerHTML = `<div class="table-wrap"><table class="st-tbl"><thead><tr><th>Advice</th>${names.map((h) => `<th class="r">After ${h.replace("m", " months")}</th>`).join("")}</tr></thead><tbody>
+      ${keys.filter((k) => names.some((h) => hz[h][k])).map((k) => `<tr><td>${td.esc(label(k))}</td>${names.map((h) => {
+        const x = hz[h][k];
+        return `<td class="r">${x ? `<b class="num">${x.beat} of ${x.n}</b> beat it<small class="muted" style="display:block">typical ${x.medianRel > 0 ? "+" : ""}${x.medianRel} pts</small>` : "–"}</td>`;
+      }).join("")}</tr>`).join("")}</tbody></table></div>
+      <p class="muted" style="font-size:12px;margin:8px 0 0">"Beat it": the stock did better than ${td.esc(d.bench)} (a world fund) in euros over the same months. "Wait" and "Trim" work when the stock did worse. With few calls this is luck more than skill. Recording since ${dt(d.since)}: ${d.calls} calls on ${d.stocks} stocks.</p>`;
   }
 
   async function diversification(el, positions, acct, lt) {
@@ -787,5 +819,5 @@
     $("#pieMine", el).addEventListener("click", () => { $("#pieSyms", el).value = mine.join(", "); });
   }
 
-  window.LT = { connectionsCard, zoneLabel, themeShares, THEME_CAP, mode, profiles, profile, entry, entryCard, stockCard, backtestCard, openBuy, qualityPage, verdict, verdictCls, diversification, plan, dividends, rebalance, rebalPlan, bucketOf, pie, themeContext, themeFor, sizeFor, combined, verdictLabel, monthPlan, stressTest, swingsCard, zoneBadge, bandBadge, cache };
+  window.LT = { connectionsCard, zoneLabel, themeShares, THEME_CAP, mode, profiles, profile, entry, entryCard, stockCard, backtestCard, openBuy, qualityPage, verdict, verdictCls, diversification, plan, dividends, rebalance, rebalPlan, bucketOf, pie, themeContext, themeFor, sizeFor, combined, verdictLabel, logAdvice, adviceCard, monthPlan, stressTest, swingsCard, zoneBadge, bandBadge, cache };
 })();

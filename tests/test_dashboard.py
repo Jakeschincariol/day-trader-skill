@@ -1765,3 +1765,41 @@ class InsidersFundsLookthrough(unittest.TestCase):
         self.assertIn("EUNL.DE", idx["World"]["funds"])
         self.assertEqual(idx["World health care"]["weights"]["LLY"], 12.0)
         self.assertNotIn("Emerging markets", idx)  # an extra index without any data is left out
+
+
+class AdviceTrackRecord(unittest.TestCase):
+    """The dashboard's own calls: stored once per stock, advice and month, then checked against a world fund."""
+
+    def setUp(self):
+        self._file = srv.ADVICE_FILE
+        self.tmp = tempfile.mkdtemp()
+        srv.ADVICE_FILE = os.path.join(self.tmp, ".advice-log.json")
+
+    def tearDown(self):
+        srv.ADVICE_FILE = self._file
+
+    def test_one_call_per_stock_advice_and_month(self):
+        r1 = srv.advice_log([{"symbol": "nvda", "verdict": "Accumulate"}, {"symbol": "MU", "verdict": "Trim"},
+                             {"symbol": "BAD SYM", "verdict": "Accumulate"}, {"symbol": "AMD", "verdict": "Buy now!"}], today="2026-01-05")
+        self.assertEqual(r1, {"added": 2, "total": 2})
+        self.assertEqual(srv.advice_log([{"symbol": "NVDA", "verdict": "Accumulate"}], today="2026-01-20")["added"], 0)  # same month
+        self.assertEqual(srv.advice_log([{"symbol": "NVDA", "verdict": "Wait"}], today="2026-01-20")["added"], 1)  # other advice
+        self.assertEqual(srv.advice_log([{"symbol": "NVDA", "verdict": "Accumulate"}], today="2026-02-02")["added"], 1)  # next month
+        with open(srv.ADVICE_FILE) as f:
+            stored = json.load(f)["calls"][0]
+        self.assertEqual(set(stored), {"d", "s", "v"})  # only date, ticker and advice
+
+    def test_record_compares_with_the_world_fund(self):
+        srv.advice_log([{"symbol": "UP", "verdict": "Accumulate+"}, {"symbol": "DOWN", "verdict": "Accumulate+"}, {"symbol": "DOWN", "verdict": "Wait"}],
+                       today="2026-01-05")
+        days = ["2026-01-05", "2026-02-02", "2026-04-07", "2026-07-07"]
+        series = {"VWCE.DE": dict(zip(days, [100, 101, 105, 108])), "UP": dict(zip(days, [10, 11, 13, 14])), "DOWN": dict(zip(days, [50, 48, 45, 47]))}
+        early = srv.advice_record(today="2026-03-01", series_of=series.get)
+        self.assertEqual((early["calls"], early["stocks"], early["horizons"]), (3, 2, {}))
+        self.assertEqual(early["firstResults"], "2026-04-06")
+        rec = srv.advice_record(today="2026-07-10", series_of=series.get)
+        three = rec["horizons"]["3m"]
+        self.assertEqual((three["Accumulate+"]["n"], three["Accumulate+"]["beat"]), (2, 1))  # UP +30% beat +5%; DOWN -10% didn't
+        self.assertEqual(three["Wait"]["beat"], 0)
+        self.assertIn("6m", rec["horizons"])
+        self.assertNotIn("12m", rec["horizons"])

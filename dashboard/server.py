@@ -3647,6 +3647,119 @@ def funds_for_stock(symbol):
     except Exception as e:
         return {"symbol": sym, "available": False, "why": "Fund holdings couldn't be loaded (%s). US-listed stocks only." % str(e)[:80]}
 
+# ---------------------------------------------------------------- track record of the dashboard's own advice
+
+ADVICE_FILE = os.path.join(HERE, ".advice-log.json")  # git-ignored, stays on this computer
+ADVICE_KEYS = ("Theme full", "Review thesis", "Trim", "Wait", "Pricey", "Accumulate+", "Accumulate", "Hold")
+ADVICE_BENCH = "VWCE.DE"  # a world fund in euros: the yardstick a long-term investor could have bought instead
+ADVICE_HORIZONS = (("3m", 91), ("6m", 182), ("12m", 365))
+_advice_lock = threading.Lock()
+
+
+def _advice_read():
+    try:
+        with open(ADVICE_FILE) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) and isinstance(d.get("calls"), list) else {"v": 1, "calls": []}
+    except (OSError, ValueError):
+        return {"v": 1, "calls": []}
+
+
+def _advice_write(d):
+    tmp = None
+    try:
+        fd, tmp = tempfile.mkstemp(dir=HERE, prefix=".advice-log.", suffix=".tmp")
+        with os.fdopen(fd, "w") as f:
+            json.dump(d, f)
+        os.replace(tmp, ADVICE_FILE)
+        tmp = None
+    finally:
+        if tmp:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
+def advice_log(calls, today=None):
+    """Remember what the dashboard advised: one entry per stock, advice and month (opening the app every day
+    shouldn't count the same call 30 times). Only the date, the ticker and the advice are stored."""
+    today = today or time.strftime("%Y-%m-%d")
+    added = 0
+    with _advice_lock:
+        d = _advice_read()
+        seen = {(c.get("s"), c.get("v"), (c.get("d") or "")[:7]) for c in d["calls"]}
+        for c in calls[:60]:
+            sym = str(c.get("symbol") or "").strip().upper()
+            v = c.get("verdict")
+            if v not in ADVICE_KEYS or not re.match(r"^[A-Z0-9.\-^=]{1,15}$", sym):
+                continue
+            k = (sym, v, today[:7])
+            if k in seen:
+                continue
+            seen.add(k)
+            d["calls"].append({"d": today, "s": sym, "v": v})
+            added += 1
+        if added:
+            d["calls"] = d["calls"][-5000:]
+            _advice_write(d)
+    return {"added": added, "total": len(d["calls"])}
+
+
+def _price_on(series, days, day):
+    """The first price on or after `day` (None if there is none yet)."""
+    import bisect
+    i = bisect.bisect_left(days, day)
+    return (days[i], series[days[i]]) if i < len(days) else (None, None)
+
+
+def advice_record(today=None, series_of=None):
+    """How each kind of advice did against a world fund in euros, 3, 6 and 12 months later."""
+    today = today or time.strftime("%Y-%m-%d")
+    series_of = series_of or _eur_series
+    calls = _advice_read()["calls"]
+    out = {"calls": len(calls), "stocks": len({c["s"] for c in calls}), "since": min((c["d"] for c in calls), default=None),
+           "bench": ADVICE_BENCH, "horizons": {}}
+    if not calls:
+        return out
+    first = out["since"]
+    out["firstResults"] = time.strftime("%Y-%m-%d", time.gmtime(_ts_day(first) + 91 * 86400))
+    due = [c for c in calls if (_ts_day(today) - _ts_day(c["d"])) / 86400.0 >= ADVICE_HORIZONS[0][1]]
+    if not due:
+        return out
+    syms = list(dict.fromkeys([c["s"] for c in due] + [ADVICE_BENCH]))
+    ser = dict(POOL.map(lambda s: (s, series_of(s)), syms))
+    bench = ser.get(ADVICE_BENCH)
+    if not bench:
+        out["error"] = "no prices for the world fund"
+        return out
+    bdays = sorted(bench)
+    for name, days in ADVICE_HORIZONS:
+        agg = {}
+        for c in due:
+            end = time.strftime("%Y-%m-%d", time.gmtime(_ts_day(c["d"]) + days * 86400))
+            if end > today:
+                continue
+            s = ser.get(c["s"])
+            if not s:
+                continue
+            sd = sorted(s)
+            d0, p0 = _price_on(s, sd, c["d"])
+            d1, p1 = _price_on(s, sd, end)
+            b0 = _price_on(bench, bdays, c["d"])[1]
+            b1 = _price_on(bench, bdays, end)[1]
+            if not (p0 and p1 and b0 and b1):
+                continue
+            rel = (p1 / p0 - 1) - (b1 / b0 - 1)
+            a = agg.setdefault(c["v"], {"n": 0, "beat": 0, "rel": []})
+            a["n"] += 1
+            a["beat"] += rel > 0
+            a["rel"].append(rel)
+        if agg:
+            out["horizons"][name] = {k: {"n": v["n"], "beat": v["beat"], "medianRel": r(100 * sorted(v["rel"])[len(v["rel"]) // 2], 1)}
+                                     for k, v in agg.items()}
+    return out
+
 # ---------------------------------------------------------------- Revolut: import the statement file (no API exists)
 
 REVOLUT_FILE = os.path.join(HERE, ".revolut.json")  # git-ignored, stays on this computer
@@ -5775,6 +5888,8 @@ class Handler(BaseHTTPRequestHandler):
                 ss = syms(q.get("symbols"))[:40]
                 return self.send_json({s: r for s, r in KP_POOL.map(lambda s: (s, key_person(s)), ss)})
             return self.send_json(key_person(q.get("symbol", "SPY")))
+        if path == "/api/advice/record":
+            return self.send_json(advice_record())
         if path == "/api/insiders":
             ss = syms(q.get("symbol"))
             return self.send_json(insiders(ss[0]) if ss else {"available": False, "why": "no symbol"})
@@ -5931,6 +6046,9 @@ class Handler(BaseHTTPRequestHandler):
             out.setdefault("base", base)
             out["warnings"] = notes + out["warnings"]
             return self.send_json(out)
+        if path == "/api/advice/log":
+            calls = body.get("calls") if isinstance(body.get("calls"), list) else []
+            return self.send_json(advice_log([c for c in calls if isinstance(c, dict)]))
         if path == "/api/riskhist":
             pos = []
             for p in (body.get("positions") or [])[:60]:
