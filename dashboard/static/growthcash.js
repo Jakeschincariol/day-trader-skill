@@ -39,7 +39,7 @@
       if (own.length) mine = `<p class="gc-mine">You own here: ${own.map((r) => `${td.esc(short(r.symbol))} (${Q[r.quadrant].label.toLowerCase()})`).join(", ")}.</p>`;
     }
     return `${mine}<p class="gc-best">Best balance of growth and cash in this group: <b>${names(best) || "–"}</b>.</p><ul class="gc-list">${lines.join("")}</ul>
-      <p class="muted" style="font-size:12.5px;margin:8px 0 0">The boxes are split at this group's middle values (${td.pct(d.medianGrowth, 0)} growth, ${d.medianMargin}% cash margin), so "slow" means slower than the others here. In a fast group (like memory today) even the bottom-left can be growing well; in a slow one even the top-right can be modest. Check the numbers in the table.</p>`;
+      <p class="muted" style="font-size:13px;margin:8px 0 0">The boxes are split at this group's middle values (${td.pct(d.medianGrowth, 0)} growth, ${d.medianMargin}% cash margin), so "slow" means slower than the others here. In a fast group (like memory today) even the bottom-left can be growing well; in a slow one even the top-right can be modest. Check the numbers in the table.</p>`;
   }
 
   function draw(box, d, owned) {
@@ -81,7 +81,7 @@
         markArea: { silent: true, itemStyle: { color: "rgba(12,163,12,.08)" }, data: [[{ coord: [d.medianGrowth, d.medianMargin] }, { coord: [x1, y1] }]] },
         markLine: { silent: true, symbol: "none", lineStyle: { color: "rgba(240,239,236,.35)", type: "dashed" }, label: { show: false },
           data: [{ xAxis: d.medianGrowth }, { yAxis: d.medianMargin }, { yAxis: 0, lineStyle: { color: "rgba(255,122,122,.45)", type: "solid" } }] },
-        labelLayout: { hideOverlap: true },
+        labelLayout: { hideOverlap: true, moveOverlap: "shiftY" },
       }],
     }, true);
   }
@@ -132,7 +132,7 @@
         ${rows.map((r) => `<tr><td><a class="sym" href="#/stock/${encodeURIComponent(r.symbol)}">${td.esc(short(r.symbol))}</a>${owned.has(r.symbol) ? ` <em class="mo-own">owned</em>` : ""}<small>${td.esc(r.name || "")}</small></td>
           <td class="r num ${td.cls(r.growth)}" title="${td.esc(r.basis || "")}">${td.pct(r.growth, 0)}</td><td class="r num ${r.margin < 0 ? "down" : ""}">${r.margin}%</td>
           <td><span class="gc-pill" style="color:${Q[r.quadrant].color}">${Q[r.quadrant].label}</span></td></tr>`).join("")}</tbody></table></div>
-        ${skipped.length ? `<p class="muted" style="font-size:12.5px;margin:8px 0 0">No figures for ${skipped.map((r) => td.esc(r.symbol) + (r.note ? " (bank or insurer)" : "")).join(", ")}: funds, banks or very new listings.</p>` : ""}`;
+        ${skipped.length ? `<p class="muted" style="font-size:13px;margin:8px 0 0">No figures for ${skipped.map((r) => td.esc(r.symbol) + (r.note ? " (bank or insurer)" : "")).join(", ")}: funds, banks or very new listings.</p>` : ""}`;
     };
     $("#gcGroups").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b || b.dataset.g === group) return; group = b.dataset.g; td.store.set("gcGroup", group); history.replaceState(null, "", "#/growthcash?g=" + encodeURIComponent(group)); load(); });
     td.RF().gc = () => load(true);

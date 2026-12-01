@@ -105,16 +105,17 @@
     heat = EC.init(box);
     new ResizeObserver(() => heat && heat.resize()).observe(box);
     const data = [];
-    c.matrix.forEach((row, i) => row.forEach((v, j) => data.push([j, i, v == null ? "-" : v])));
+    c.matrix.forEach((row, i) => row.forEach((v, j) => data.push({ value: [j, i, v == null ? "-" : v], label: v != null && v > 0.6 ? { color: "#0d0d0d", textBorderWidth: 0 } : undefined })));
     heat.setOption({
       backgroundColor: "transparent", animation: false, textStyle: { fontFamily: "Inter", color: css("--text-secondary") },
-      grid: { left: 64, right: 10, top: 10, bottom: 64 },
+      grid: { left: 84, right: 10, top: 10, bottom: n > 8 ? 70 : 40 },
       tooltip: { backgroundColor: "#2c2c2a", borderColor: "rgba(255,255,255,.1)", textStyle: { color: "#f0efec" },
         formatter: (p) => `${c.symbols[p.value[1]]} + ${c.symbols[p.value[0]]}: <b>${p.value[2] === "-" ? "n/a" : (+p.value[2]).toFixed(2)}</b>` },
-      xAxis: { type: "category", data: c.symbols, axisLabel: { color: css("--text-muted"), rotate: 60, fontSize: 11 }, axisLine: { show: false }, splitArea: { show: false } },
-      yAxis: { type: "category", data: c.symbols, inverse: true, axisLabel: { color: css("--text-muted"), fontSize: 11 }, axisLine: { show: false } },
+      xAxis: { type: "category", data: c.symbols, axisLabel: { color: css("--text-secondary"), rotate: n > 8 ? 45 : 0, fontSize: 12, interval: 0 }, axisLine: { show: false }, splitArea: { show: false } },
+      yAxis: { type: "category", data: c.symbols, inverse: true, axisLabel: { color: css("--text-secondary"), fontSize: 12, width: 78, overflow: "truncate" }, axisLine: { show: false } },
       visualMap: { show: false, min: -0.2, max: 1, inRange: { color: ["#1d2733", "#1f4f8a", "#3987e5", "#9cc8ff"] } },
-      series: [{ type: "heatmap", data, label: { show: n <= 12, fontSize: 10, color: "#f0efec", textBorderColor: "rgba(0,0,0,.6)", textBorderWidth: 2, formatter: (p) => p.value[2] === "-" ? "" : (+p.value[2]).toFixed(1) },
+      series: [{ type: "heatmap", data, label: { show: n <= 12, fontSize: 12, color: "#f0efec", textBorderColor: "rgba(0,0,0,.6)", textBorderWidth: 2, rich: {},
+          formatter: (p) => p.value[2] === "-" ? "" : (Math.abs(+p.value[2]) < 0.05 ? "0.0" : (+p.value[2]).toFixed(1)) },
         itemStyle: { borderColor: css("--surface-1"), borderWidth: 1 } }],
     }, true);
   }

@@ -79,7 +79,7 @@
       <div class="legend"><span><i style="background:var(--series-1)"></i>Middle outcome</span><span><i style="background:rgba(57,135,229,.35);height:10px"></i>Likely range (1 in 2)</span><span><i style="background:rgba(57,135,229,.15);height:10px"></i>Wide range (8 in 10)</span><span style="color:var(--text-muted)"><i class="dash"></i>Money you put in</span></div>
       <h3 class="proj-h">Same deposits, different mixes</h3>
       <div class="table-wrap"><table class="proj-tbl" id="pjCmp"></table></div>
-      <div id="pjNote" class="muted" style="font-size:12.5px;margin-top:8px"></div>
+      <div id="pjNote" class="muted" style="font-size:13px;margin-top:8px"></div>
       <details class="proj-adv"><summary>Assumptions (yearly, before inflation)</summary>
         <div class="proj-ctl">
           <label class="field">World ETF typical growth %<input data-a="etfRet" type="number" step="0.5" value="${o.a.etfRet}"></label>
@@ -89,7 +89,7 @@
           <label class="field">Inflation %<input data-a="infl" type="number" step="0.5" min="0" value="${o.a.infl}"></label>
           <button class="btn" type="button" id="pjReset">Reset</button>
         </div>
-        <p class="muted" style="font-size:12.5px">"Typical growth" is the middle outcome per year, the same meaning as in each stock's forecast. World ETF (VWRL/VWCE): about 6–7% typical over the long run, swings about 15%. A concentrated chip and AI basket: perhaps a little more, but swings of 40% or more, like most of the stocks you hold, so the bad cases are much worse.</p>
+        <p class="muted" style="font-size:13px">"Typical growth" is the middle outcome per year, the same meaning as in each stock's forecast. World ETF (VWRL/VWCE): about 6–7% typical over the long run, swings about 15%. A concentrated chip and AI basket: perhaps a little more, but swings of 40% or more, like most of the stocks you hold, so the bad cases are much worse.</p>
       </details>`;
     if (info.etfPct != null) $("#pjEnow", el).textContent = `(today ${Math.round(info.etfPct)}%)`;
 
@@ -115,7 +115,7 @@
     $("#pjTiles", el).innerHTML = `
       <div class="perf-tile"><div class="k">You put in</div><div class="v num">${m0(put)}</div></div>
       <div class="perf-tile"><div class="k">Bad case (1 in 10)</div><div class="v num ${last.p10 < put ? "down" : ""}">${m0(last.p10)}</div></div>
-      <div class="perf-tile"><div class="k">Middle</div><div class="v num">${m0(last.p50)}</div><div class="muted" style="font-size:11.5px">${m0(real(last.p50))} in today's money</div></div>
+      <div class="perf-tile"><div class="k">Middle</div><div class="v num">${m0(last.p50)}</div><div class="muted" style="font-size:12px">${m0(real(last.p50))} in today's money</div></div>
       <div class="perf-tile"><div class="k">Great case (1 in 10)</div><div class="v num up">${m0(last.p90)}</div></div>
       <div class="perf-tile"><div class="k">Chance to end below what you put in</div><div class="v num ${S.below > 0.2 ? "down" : ""}">${Math.round(100 * S.below)}%</div></div>`;
 
@@ -216,7 +216,7 @@
       <div class="ret-grid proj-tiles" id="sfTiles"></div>
       <div class="chart-box" id="sfChart" style="height:280px"></div>
       <div class="legend"><span><i style="background:var(--series-1)"></i>Middle outcome</span><span><i style="background:rgba(57,135,229,.35);height:10px"></i>1 in 2</span><span><i style="background:rgba(57,135,229,.15);height:10px"></i>8 in 10</span><span style="color:var(--series-2)"><i class="dash"></i>Same money in a world fund</span><span style="color:var(--text-muted)"><i class="dash"></i>Money you put in</span></div>
-      <p class="muted" id="sfNote" style="font-size:12.5px;margin:8px 0 0"></p>`;
+      <p class="muted" id="sfNote" style="font-size:13px;margin:8px 0 0"></p>`;
     const draw = () => {
       if (!$("#sfTiles", el)) return;
       const base = { start: o.start, monthly: o.monthly, years: o.years };

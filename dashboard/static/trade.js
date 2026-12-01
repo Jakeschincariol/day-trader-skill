@@ -272,7 +272,7 @@
         ${b.buyHold != null ? `<p class="muted" style="font-size:12px;margin:4px 0 0">The signal was in the market ${b.inMarket}% of the time. Compare its total (${b.equity[b.equity.length - 1]}R, about ${b.equity[b.equity.length - 1]}% at 1% risk a trade) with simply holding the stock.</p>` : ""}
         <div class="bt-curve" title="Running total in R (1R = the risk of one trade)">${td.sparkline([0].concat(b.equity), 320, 46)}<span class="muted">cumulative ${b.equity[b.equity.length - 1]}R</span></div>
         <details><summary>Last trades</summary><table class="kvt"><tbody>${b.trades.map((t) => `<tr><td>${t.date}</td><td>${td.esc(t.setup)}</td><td class="r num ${t.R >= 0 ? "up" : "down"}">${t.R > 0 ? "+" : ""}${t.R}R</td><td class="r muted">${t.days}d · ${td.esc(t.outcome)}</td></tr>`).join("")}</tbody></table></details>
-        <p class="muted" style="font-size:11.5px;margin:6px 0 0">${td.esc(b.note)} 1R = the amount risked. Past results don't guarantee future ones.</p></div>`;
+        <p class="muted" style="font-size:12px;margin:6px 0 0">${td.esc(b.note)} 1R = the amount risked. Past results don't guarantee future ones.</p></div>`;
     } catch (e) { el.innerHTML = `<p class="muted" style="font-size:13px">Backtest unavailable: ${td.esc(e.message)}</p>`; }
   }
 
@@ -396,7 +396,7 @@
             <li>On the iPhone, install <b>Tailscale</b> from the App Store and sign in with the <b>same account</b>.</li>
             <li>Scan this code: it works on 4G and any Wi-Fi, and only your own devices can reach it.</li>
             <li>Add it to the Home Screen too (Share → Add to Home Screen), e.g. as "TraderDash away".</li></ol></div>`
-        : `<p class="muted" style="font-size:12.5px"><b>Away from home?</b> Install the free <b>Tailscale</b> app (tailscale.com) on this computer and on the iPhone, sign in to both with the same account, then open this window again: a second QR code appears that works on 4G and any Wi-Fi.</p>`}`
+        : `<p class="muted" style="font-size:13px"><b>Away from home?</b> Install the free <b>Tailscale</b> app (tailscale.com) on this computer and on the iPhone, sign in to both with the same account, then open this window again: a second QR code appears that works on 4G and any Wi-Fi.</p>`}`
       : `<p>Phone mode is off. Stop the dashboard (Ctrl+C in its window) and start it again with phone mode:</p>
         <ul class="steps" style="font-size:14px"><li><b>Windows:</b> double-click <code>dashboard\\start-phone.bat</code>, or run <code>python dashboard/server.py --phone</code></li>
         <li><b>Mac:</b> double-click <code>dashboard/start-phone.command</code>, or run <code>python3 dashboard/server.py --phone</code></li></ul>

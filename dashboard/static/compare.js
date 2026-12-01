@@ -422,19 +422,19 @@
       const st = (R && R.stats[top.p.sym]) || {};
       single = `${conf === "Low" ? `<p class="sec" style="font-size:13px;margin:0 0 8px">Close call (${top.p.sym} ${top.rank} vs ${second.p.sym} ${second.rank}): splitting between them is also reasonable.</p>` : ""}<div class="pick-head good">${td.logo(top.p.sym, 34)}<div><span class="muted" style="font-size:12px">${conf === "Low" ? "Slight edge" : mode === "lt" ? "Best risk-adjusted odds" : "Best swing setup"}</span><br><b style="font-size:22px">${td.esc(top.p.sym)}</b> <span class="badge ${conf === "High" ? "b-strongbuy" : conf === "Low" ? "e-wait" : "b-hold"}">${conf} confidence</span></div></div>
           <ul class="reasons" style="margin:10px 0">${reasonsFor(top, R, ok.filter((y) => y !== top)).map((r) => `<li>${r}</li>`).join("")}</ul>
-          ${top.young ? `<p class="muted" style="font-size:12.5px;margin:0 0 6px">Note: ${td.esc(top.p.sym)} has only ${R.stats[top.p.sym].historyYears} years of price history, so its risk numbers are less reliable.</p>` : ""}
+          ${top.young ? `<p class="muted" style="font-size:13px;margin:0 0 6px">Note: ${td.esc(top.p.sym)} has only ${R.stats[top.p.sym].historyYears} years of price history, so its risk numbers are less reliable.</p>` : ""}
           ${top.p.flags.filter((f) => !/of your portfolio/.test(f)).length ? `<ul class="tk-warn">${top.p.flags.filter((f) => !/of your portfolio/.test(f)).slice(0, 2).map((f) => `<li>${td.esc(f)}</li>`).join("")}</ul>` : ""}
           ${sizeNote(top.p, fit, amount, m)}
           ${amount && st.crashes && st.crashes["2022 bear market"] != null && mode === "lt" ? `<p class="sec" style="font-size:13px;margin:6px 0">If 2022 repeated, ${m(amount)} in ${td.esc(top.p.sym)} would have dropped to about ${m(amount * (1 + st.crashes["2022 bear market"] / 100))}. Typical 12 months: ${td.pct(st.median12m, 0)}.</p>` : ""}
           <p class="muted" style="font-size:12px;margin:4px 0 0">Ranking: ${ok.map((x) => `${td.esc(x.p.sym)} ${x.rank}`).join(" · ")}${mode === "lt" ? " (expected return 30%, return for downside risk 20%, long-term score 15%, worst fall 15%, valuation 10%, portfolio fit 10%, minus penalties)" : " (signal 35%, backtest 25%, RSI 20%, 3-month momentum 10%, calmness 10%)"}.</p>`;
     }
-    const excl = excluded.length ? `<p class="muted" style="font-size:12.5px;margin:8px 0 0">Excluded: ${excluded.map((x) => `<b>${td.esc(x.p.sym)}</b> (${td.esc(x.veto.join(", "))})`).join(" · ")}</p>` : "";
+    const excl = excluded.length ? `<p class="muted" style="font-size:13px;margin:8px 0 0">Excluded: ${excluded.map((x) => `<b>${td.esc(x.p.sym)}</b> (${td.esc(x.veto.join(", "))})`).join(" · ")}</p>` : "";
     if (mode !== "lt") return `<div class="pick-col">${single}${excl}<p class="muted" style="font-size:12px">Swing mode: size by the stop on the stock page's order ticket, not by a % split.</p></div>`;
     const profile = td.settings().pickProfile || "balanced";
     const pp = pairPlan(picks, R, fit, profile);
     let pair;
     if (!pp.sat || pp.why) {
-      pair = `<p class="sec" style="font-size:13.5px">${td.esc(pp.why || "No valid pair.")}</p>`;
+      pair = `<p class="sec" style="font-size:14px">${td.esc(pp.why || "No valid pair.")}</p>`;
     } else {
       const wc = 1 - pp.w, b = pp.blend;
       const pf = R.portfolio && R.portfolio.fit[pp.sat.sym];
@@ -445,7 +445,7 @@
         <div class="seg" id="pickProf" style="margin:10px 0">${Object.entries(PROFILES).map(([k, v]) => `<button type="button" data-p="${k}" class="${k === profile ? "on" : ""}">${v.label} ${Math.round(100 * (1 - v.sat))}/${Math.round(100 * v.sat)}</button>`).join("")}</div>
         ${amount ? sizeNote(pp.sat, fit, amount * pp.w, m) : ""}
         ${pp.hot ? `<p class="tk-warn" style="list-style:none;margin:8px 0">⚠ High-risk pair: both swing a lot (${td.esc(pp.core.sym)} ${R.stats[pp.core.sym].vol}%, ${td.esc(pp.sat.sym)} ${R.stats[pp.sat.sym].vol}% a year), so there's no truly calm core. For a steadier mix, use a broad ETF such as VWRL.L or CSPX.L as the core instead.</p>` : ""}
-        ${pp.capped ? `<p class="muted" style="font-size:12.5px;margin:0 0 6px">The satellite is held to ${Math.round(100 * pp.w)}% (not ${Math.round(100 * pp.P.sat)}%) so a 2022-style fall in it costs at most about ${Math.round(100 * pp.P.L)}% of your amount.</p>` : ""}
+        ${pp.capped ? `<p class="muted" style="font-size:13px;margin:0 0 6px">The satellite is held to ${Math.round(100 * pp.w)}% (not ${Math.round(100 * pp.P.sat)}%) so a 2022-style fall in it costs at most about ${Math.round(100 * pp.P.L)}% of your amount.</p>` : ""}
         ${b && R.years < 3 ? `<p class="tk-warn" style="list-style:none;margin:8px 0">⚠ Only ${R.years} years of shared history (since ${R.from}), because ${R.symbols.filter((x) => (R.stats[x].historyYears ?? 9) < 3).map(td.esc).join(", ")} listed recently. These figures come from one short period and are probably too optimistic: don't expect them to repeat.</p>` : ""}
         ${b ? `<div class="ret-grid"><div class="perf-tile"><div class="k">This mix, a year (${R.years}y)</div><div class="v num ${td.cls(b.cagr)}">${td.pct(b.cagr, 1)}</div></div>
           <div class="perf-tile"><div class="k">Worst fall</div><div class="v num down">${td.pct(b.maxdd, 0)}</div></div>
@@ -513,7 +513,7 @@
       $("#cmpChips").innerHTML = syms.map((s, i) => `<span class="cmp-chip" style="--c:${COLORS[i]}">${td.logo(s, 22)}<b>${td.esc(s)}</b><button type="button" data-rm="${td.esc(s)}" aria-label="Remove ${td.esc(s)}">✕</button></span>`).join("") || `<span class="muted">Pick at least two.</span>`;
       $$("[data-rm]", view).forEach((b) => b.addEventListener("click", () => { syms = syms.filter((x) => x !== b.dataset.rm); save(); chips(); run(); }));
       const quick = [...new Set(td.watchlist().concat(td.brokerPositions().map((p) => p.symbol)))].filter((s) => !syms.includes(s)).slice(0, 10);
-      $("#cmpQuick").innerHTML = syms.length < 3 && quick.length ? `<span class="muted" style="font-size:12.5px">Quick add:</span> ` + quick.map((s) => `<button type="button" class="btn sm" data-add="${td.esc(s)}">${td.esc(s)}</button>`).join(" ") : "";
+      $("#cmpQuick").innerHTML = syms.length < 3 && quick.length ? `<span class="muted" style="font-size:13px">Quick add:</span> ` + quick.map((s) => `<button type="button" class="btn sm" data-add="${td.esc(s)}">${td.esc(s)}</button>`).join(" ") : "";
       $$("[data-add]", view).forEach((b) => b.addEventListener("click", () => add(b.dataset.add)));
     };
     const add = (s) => { s = s.trim().toUpperCase(); if (!s || syms.includes(s)) return; if (syms.length >= 3) { td.toast("Compare up to 3 at a time"); return; } syms.push(s); save(); chips(); run(); };
@@ -610,13 +610,13 @@
           ${R.symbols.map((s, i) => `<div class="perf-tile" style="border-left:3px solid ${COLORS[i]}"><div class="k">${td.esc(s)} alone</div><div class="v num ${td.cls(rs[s].cagr)}">${p1(rs[s].cagr)}</div><div class="b">worst fall ${p0(rs[s].maxdd)} · swings ${rs[s].vol}%</div></div>`).join("")}
           <div class="perf-tile"><div class="k">Cost of not picking the best</div><div class="v num">${(bestCagr - R.blendStats.cagr).toFixed(1)} pts</div><div class="b">a year, with hindsight</div></div>
         </div>
-        <p class="sec" style="font-size:13.5px;margin:10px 0 4px">They move together: ${corr} <span class="muted">(1 = identical, 0 = unrelated)</span>. ${Object.values(R.corr).every((c) => c < 0.6) ? "Low enough that splitting genuinely spreads your risk." : "Quite similar: splitting won't diversify much."}</p>
-        ${R.equalRisk ? `<p class="sec" style="font-size:13.5px;margin:4px 0">For equal risk instead of equal money: ${R.symbols.map((s) => `<b>${R.equalRisk[s]}%</b> ${td.esc(s)}`).join(" · ")}${amount ? ` → ${R.symbols.map((s) => `${td.money(amount * R.equalRisk[s] / 100, R.base || "USD")} ${td.esc(s)}`).join(", ")}` : ""}.</p>` : ""}
-        ${amount && R.symbols.some((s) => rs[s].crashes && rs[s].crashes["2022 bear market"] != null) ? `<p class="sec" style="font-size:13.5px;margin:4px 0">In a 2022-style bear market your ${td.money(amount, R.base || "USD")} would have dropped by about ${R.symbols.map((s) => `${td.money(-amount * (rs[s].crashes["2022 bear market"] || 0) / 100, R.base || "USD")} in ${td.esc(s)}`).join(", ")}.</p>` : ""}
+        <p class="sec" style="font-size:14px;margin:10px 0 4px">They move together: ${corr} <span class="muted">(1 = identical, 0 = unrelated)</span>. ${Object.values(R.corr).every((c) => c < 0.6) ? "Low enough that splitting genuinely spreads your risk." : "Quite similar: splitting won't diversify much."}</p>
+        ${R.equalRisk ? `<p class="sec" style="font-size:14px;margin:4px 0">For equal risk instead of equal money: ${R.symbols.map((s) => `<b>${R.equalRisk[s]}%</b> ${td.esc(s)}`).join(" · ")}${amount ? ` → ${R.symbols.map((s) => `${td.money(amount * R.equalRisk[s] / 100, R.base || "USD")} ${td.esc(s)}`).join(", ")}` : ""}.</p>` : ""}
+        ${amount && R.symbols.some((s) => rs[s].crashes && rs[s].crashes["2022 bear market"] != null) ? `<p class="sec" style="font-size:14px;margin:4px 0">In a 2022-style bear market your ${td.money(amount, R.base || "USD")} would have dropped by about ${R.symbols.map((s) => `${td.money(-amount * (rs[s].crashes["2022 bear market"] || 0) / 100, R.base || "USD")} in ${td.esc(s)}`).join(", ")}.</p>` : ""}
       </div>` : ""}
       ${secHtml}
       <div class="card" style="margin-top:16px"><h2>Latest news</h2><div class="grid g${cols === 3 ? "3" : "2"}">${picks.map((p, i) => `<div><h3 class="h3" style="color:${COLORS[i]}">${td.esc(p.sym)}</h3>
-        ${p.news.slice(0, 4).map((n) => `<a class="news-item" style="padding:8px 0;background:none;border:0;border-bottom:1px solid var(--grid);border-radius:0" href="${/^https?:/.test(n.link) ? td.esc(n.link) : "#"}" target="_blank" rel="noopener noreferrer"><div><div class="t" style="font-size:13.5px">${td.esc(n.title)}</div><div class="m">${td.esc(n.publisher || "")} ${(n.tags || []).map((t) => `<span class="tag ${/legal|deal/.test(t) ? "earn" : ""}">#${td.esc(t)}</span>`).join("")}</div></div></a>`).join("") || `<p class="muted">No recent headlines.</p>`}</div>`).join("")}</div></div>
+        ${p.news.slice(0, 4).map((n) => `<a class="news-item" style="padding:8px 0;background:none;border:0;border-bottom:1px solid var(--grid);border-radius:0" href="${/^https?:/.test(n.link) ? td.esc(n.link) : "#"}" target="_blank" rel="noopener noreferrer"><div><div class="t" style="font-size:14px">${td.esc(n.title)}</div><div class="m">${td.esc(n.publisher || "")} ${(n.tags || []).map((t) => `<span class="tag ${/legal|deal/.test(t) ? "earn" : ""}">#${td.esc(t)}</span>`).join("")}</div></div></a>`).join("") || `<p class="muted">No recent headlines.</p>`}</div>`).join("")}</div></div>
       <div id="cmpResult" class="cmp-result-anchor"></div>
       <div class="card cmp-verdict" style="margin-top:16px">
         <h2 style="margin:0 0 4px">${td.esc(headline)}</h2>
@@ -625,12 +625,12 @@
           <div class="cand-top">${td.logo(p.sym, 34)}<div style="flex:1;min-width:0"><a class="sym" href="#/stock/${encodeURIComponent(p.sym)}">${td.esc(p.sym)}</a><span class="nm">${td.esc(p.a.name || "")}</span></div>${window.TChart.ring(sc[i].score ?? 0, 60, "Comparison score")}</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">${window.LT ? window.LT.bandBadge(p.l.band) + " " + window.LT.zoneBadge(p.l.zone) : ""}</div>
           <div class="num" style="font-size:18px;font-weight:600">${td.priceStr(p.a.price, p.a.currency)} <span class="${td.cls(p.a.changePct)}" style="font-size:13px">${td.pct(p.a.changePct)}</span></div>
-          <p class="sec" style="font-size:12.5px;margin:6px 0">${td.esc(bestWorst(i))}</p>
-          <p class="muted" style="font-size:11.5px;margin:0">based on ${sc[i].checks} of ${sc[i].all} checks${p.f ? "" : " (no company fundamentals: track record & risk only)"}</p>
+          <p class="sec" style="font-size:13px;margin:6px 0">${td.esc(bestWorst(i))}</p>
+          <p class="muted" style="font-size:12px;margin:0">based on ${sc[i].checks} of ${sc[i].all} checks${p.f ? "" : " (no company fundamentals: track record & risk only)"}</p>
           ${p.flags.length || hard(p).length ? `<ul class="tk-warn" style="margin-top:8px">${[...new Set(hard(p).concat(p.flags))].map((f) => `<li>${td.esc(f)}</li>`).join("")}</ul>` : `<p class="tk-ok" style="margin-top:8px">✓ No red flags found</p>`}
         </div>`).join("")}</div>
-        ${R && R.years < 4.5 ? `<p class="muted" style="font-size:12.5px">Risk and return rows use the ${R.years} years all picks share (${R.from} → ${R.to}), because ${R.symbols.filter((x) => (R.stats[x].historyYears ?? 9) < 4.5).map(T().esc).join(", ")} listed more recently.</p>` : ""}
-        ${mixed ? `<p class="muted" style="font-size:12.5px">You're comparing a company with a fund (or a non-US listing): company-only checks show "–" for the fund and don't count against it.</p>` : ""}
+        ${R && R.years < 4.5 ? `<p class="muted" style="font-size:13px">Risk and return rows use the ${R.years} years all picks share (${R.from} → ${R.to}), because ${R.symbols.filter((x) => (R.stats[x].historyYears ?? 9) < 4.5).map(T().esc).join(", ")} listed more recently.</p>` : ""}
+        ${mixed ? `<p class="muted" style="font-size:13px">You're comparing a company with a fund (or a non-US listing): company-only checks show "–" for the fund and don't count against it.</p>` : ""}
       </div>
       <div class="card pick-card" style="margin-top:16px"><div class="card-head"><h2><i data-lucide="sparkles"></i>Pick for me</h2><button class="btn sm" type="button" id="pickSave"><i data-lucide="bookmark-plus"></i> Save this pick</button></div>
         <div id="pickBox">${pickHtml(picks, R, fit, mode, amount)}</div>
@@ -666,13 +666,13 @@
         const n = g.closest;
         return `<div class="chal"><h3 class="h3">${title}</h3><p class="chal-none">No stock in this group beats all of your picks${g.searched ? ` (${g.searched} checked)` : ""}.
           That's a good sign: you're already choosing among the best of it.</p>
-          ${n ? `<p class="muted" style="font-size:12.5px;margin:4px 0 0">Closest: <a href="#/stock/${encodeURIComponent(n.symbol)}">${td.esc(n.symbol)}</a> (${td.esc(n.name || "")}): ${["score", "sortino", "maxdd"].filter((k) => !n.beats[k]).map((k) => ({ score: "lower score", sortino: "weaker return for its risk", maxdd: "deeper worst fall" }[k])).join(", ")}.</p>` : ""}</div>`;
+          ${n ? `<p class="muted" style="font-size:13px;margin:4px 0 0">Closest: <a href="#/stock/${encodeURIComponent(n.symbol)}">${td.esc(n.symbol)}</a> (${td.esc(n.name || "")}): ${["score", "sortino", "maxdd"].filter((k) => !n.beats[k]).map((k) => ({ score: "lower score", sortino: "weaker return for its risk", maxdd: "deeper worst fall" }[k])).join(", ")}.</p>` : ""}</div>`;
       }
       return `<div class="chal"><h3 class="h3">${title} <span class="muted" style="font-weight:400">${sub}</span></h3>
         <div class="chal-win">${td.logo(w.symbol, 34)}<div><b><a href="#/stock/${encodeURIComponent(w.symbol)}">${td.esc(w.symbol)}</a></b> <span class="muted">${td.esc(w.name || "")}</span>
           ${w.zone && window.LT ? window.LT.zoneBadge(w.zone) : ""}<div class="chal-why">${why(w)}</div></div>
           <a class="btn sm primary" href="#/compare?s=${encodeURIComponent(swap(w.symbol))}">Swap for ${td.esc(weakest)}</a></div>
-        ${g.others.length ? `<p class="muted" style="font-size:12.5px;margin:6px 0 0">Also beats them all: ${g.others.map((o) => `<a href="#/stock/${encodeURIComponent(o.symbol)}">${td.esc(o.symbol)}</a> (score ${o.score})`).join(", ")}</p>` : ""}</div>`;
+        ${g.others.length ? `<p class="muted" style="font-size:13px;margin:6px 0 0">Also beats them all: ${g.others.map((o) => `<a href="#/stock/${encodeURIComponent(o.symbol)}">${td.esc(o.symbol)}</a> (score ${o.score})`).join(", ")}</p>` : ""}</div>`;
     };
     return card("Same group", "chips, sector or theme of your picks", c.sameGroup) +
       card("Outside the AI theme", "spreads your risk: you already hold mostly chip and AI stocks", c.outsideAI) +
@@ -680,7 +680,7 @@
   }
   async function loadChallenger(el, syms) {
     const td = T();
-    el.innerHTML = `${td.skeleton(4)}<p class="muted" style="font-size:12.5px">Looking for a stock that beats all of ${syms.map(td.esc).join(", ")} (the first search takes 1–3 minutes, then it's quick)…</p>`;
+    el.innerHTML = `${td.skeleton(4)}<p class="muted" style="font-size:13px">Looking for a stock that beats all of ${syms.map(td.esc).join(", ")} (the first search takes 1–3 minutes, then it's quick)…</p>`;
     try {
       const c = await td.api("/api/challenger?symbols=" + encodeURIComponent(syms.join(",")));
       if (el.isConnected) { el.innerHTML = challengerHtml(c, syms); if (window.lucide) window.lucide.createIcons(); }

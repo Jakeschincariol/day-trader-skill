@@ -78,7 +78,7 @@
       const ago = last ? n - 1 - last.i : null;
       let text = w1 <= -60 ? "Deeply oversold: selling has been heavy." : w1 <= -53 ? "Oversold." : w1 >= 60 ? "Deeply overbought: buying has been heavy." : w1 >= 53 ? "Overbought." : "In the normal range.";
       text += w2 != null ? (w1 > w2 ? " The fast wave is above the slow one: momentum turning up." : " The fast wave is below the slow one: momentum still down.") : "";
-      if (last && ago <= 6) text += ` ${last.kind === "buy" ? "Green dot" : "Red dot"} ${ago === 0 ? "on the last " + unit : ago + " " + unit + (ago === 1 ? "" : "s") + " ago"}: ${last.kind === "buy" ? "turned up from oversold" : "turned down from overbought"}.`;
+      if (last && ago <= 6) text += ` ${last.kind === "buy" ? "Buy signal" : "Sell signal"} ${ago === 0 ? "on the last " + unit : ago + " " + unit + (ago === 1 ? "" : "s") + " ago"}: ${last.kind === "buy" ? "turned up from oversold" : "turned down from overbought"}.`;
       lines.push({ tone: w1 > (w2 ?? w1) ? "up" : "down", k: "Momentum waves", text });
     }
     const m = ind.md.line[i], sg = ind.md.signal[i], hs = ind.md.hist;

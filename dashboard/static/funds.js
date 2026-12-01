@@ -28,7 +28,7 @@
     const td = T();
     view.innerHTML = `<div class="page-title"><h1>Famous funds</h1>
         <p class="sub">What well-known investors held at the end of the last quarter, from their US filings (13F). They report up to 45 days after the quarter ends, so this is the past, not what they hold today. Use it to see how others think, not to copy their trades.</p></div>
-      <div class="card"><div class="card-head"><h2><i data-lucide="trending-up"></i>Bought by several of them</h2><span class="muted" style="font-size:12.5px">new or raised by 10%+ last quarter</span></div><div id="fdBought"><p class="muted" role="status">Reading 20 funds' filings… about 30 seconds the first time.</p>${td.skeleton(5)}</div></div>
+      <div class="card"><div class="card-head"><h2><i data-lucide="trending-up"></i>Bought by several of them</h2><span class="muted" style="font-size:13px">new or raised by 10%+ last quarter</span></div><div id="fdBought"><p class="muted" role="status">Reading 20 funds' filings… about 30 seconds the first time.</p>${td.skeleton(5)}</div></div>
       <div class="grid g2" style="margin-top:16px">
         <div class="card"><div class="card-head"><h2><i data-lucide="briefcase"></i>Your holdings in their portfolios</h2></div><div id="fdMine">${td.skeleton(4)}</div></div>
         <div class="card"><div class="card-head"><h2><i data-lucide="trending-down"></i>Sold out by several</h2></div><div id="fdSold">${td.skeleton(4)}</div></div>

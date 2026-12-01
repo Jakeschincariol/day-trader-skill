@@ -63,7 +63,7 @@
       ${v.notes.map((n) => `<p class="entry-note">${td.esc(n)}</p>`).join("")}
       <h3 class="h3">Buy in parts</h3>
       ${ladderHtml(e, 0, "")}
-      <p class="muted" style="font-size:12.5px;margin:4px 0 0">The lower prices are how far ${td.esc(e.symbol)} typically fell further within 3 months after days like today. Set them as <b>limit orders</b> or price alerts. They may never fill: that's fine, it means you bought the first part at a good price.
+      <p class="muted" style="font-size:13px;margin:4px 0 0">The lower prices are how far ${td.esc(e.symbol)} typically fell further within 3 months after days like today. Set them as <b>limit orders</b> or price alerts. They may never fill: that's fine, it means you bought the first part at a good price.
         ${e.stopAdding ? ` <b>Stop adding</b> if it closes below ${td.priceStr(e.stopAdding, e.currency)} or its long-term score falls under 45: then something bigger is wrong.` : ""}</p>
       ${s || any ? `<h3 class="h3">What usually happens after buying</h3><div class="ret-grid entry-stats">
         ${s ? `<div class="perf-tile"><div class="k">After days like today</div><div class="v num down">${td.pct(s.typicalDip, 1)}</div><div class="b">typical further dip within 3 months · 1 in 5 times ${td.pct(s.deepDip, 1)} or more</div></div>` : ""}
@@ -71,11 +71,11 @@
           : s ? `<div class="perf-tile"><div class="k">A year later</div><div class="v num muted">too few cases</div><div class="b">only ${s.episodes} separate past episodes like today</div></div>` : ""}
         ${any ? `<div class="perf-tile"><div class="k">After any day</div><div class="v num down">${td.pct(any.typicalDip)}</div><div class="b">typical dip within 3 months, higher a year later ${any.up12m ?? "–"}% of the time</div></div>` : ""}</div>
         <p class="muted" style="font-size:12px;margin:6px 0 0">This is only ${td.esc(e.symbol)}'s own past, which includes its best years. It does not repeat by itself.</p>
-        <p class="muted" style="font-size:12.5px;margin:6px 0 0">So a drop right after you buy is normal: over ${e.years} years, half of all buys in ${td.esc(e.symbol)} saw the price fall at least ${Math.abs(any ? any.typicalDip : s.typicalDip).toFixed(1)}% within 3 months. What matters for a long-term investor is the business and the price you pay on average.</p>` : ""}
+        <p class="muted" style="font-size:13px;margin:6px 0 0">So a drop right after you buy is normal: over ${e.years} years, half of all buys in ${td.esc(e.symbol)} saw the price fall at least ${Math.abs(any ? any.typicalDip : s.typicalDip).toFixed(1)}% within 3 months. What matters for a long-term investor is the business and the price you pay on average.</p>` : ""}
       ${mine && down < -3 ? `<div class="entry-own"><b>You own it at ${td.priceStr(mine.avgPrice, e.currency)} (${td.pct(down)}).</b> ${e.score != null && e.score >= 60 && e.zone !== "Speculative"
         ? "The long-term score is still good, so adding at the lower levels above brings your average price down. Keep the holding under about 10% of your portfolio."
         : "The long-term score is weak: check the reasons before adding more, don't average down just to get even."}</div>` : ""}
-      <p class="muted" style="font-size:11.5px;margin:8px 0 0">Based on ${e.years} years of daily prices with dividends. Past patterns, not a forecast or advice.</p>`;
+      <p class="muted" style="font-size:12px;margin:8px 0 0">Based on ${e.years} years of daily prices with dividends. Past patterns, not a forecast or advice.</p>`;
   }
 
   // ------------------------------------------------------------ stock page card
@@ -89,7 +89,7 @@
     el.innerHTML = `
       <div class="lt-top">${window.TChart.ring(p.score ?? 0, 72, "Long-term score")}
         <div><div style="display:flex;gap:6px;flex-wrap:wrap">${bandBadge(p.band)} ${zoneBadge(p.zone)}</div>
-          <p class="sec" style="margin:6px 0 0;font-size:13.5px">${td.esc(p.zoneWhy)}</p></div></div>
+          <p class="sec" style="margin:6px 0 0;font-size:14px">${td.esc(p.zoneWhy)}</p></div></div>
       <ul class="lt-reasons">${p.zoneReasons.map((x) => `<li>${td.esc(x)}</li>`).join("")}</ul>
       <div style="margin-top:10px">${["Quality", "Growth", "Valuation", "Balance sheet", "Dividend", "Trend"].map(bar).join("")}</div>
       <details style="margin-top:8px"><summary>What the score is made of</summary>
@@ -99,7 +99,7 @@
       <div class="kv" style="margin-top:12px">
         <div>Return a year, 3y<b class="num ${td.cls(h.cagr3)}">${td.pct(h.cagr3, 1)}</b></div><div>5y<b class="num ${td.cls(h.cagr5)}">${td.pct(h.cagr5, 1)}</b></div>
         <div>10y<b class="num ${td.cls(h.cagr10)}">${td.pct(h.cagr10, 1)}</b></div><div>Worst fall (3y)<b class="num down">${td.pct(h.maxdd3, 1)}</b></div></div>
-      <p class="muted" style="font-size:11.5px;margin:6px 0 0">Returns include dividends. Score: quality 25%, growth 20%, valuation 20%, balance sheet 15%, trend 15%, dividend 5%.</p>
+      <p class="muted" style="font-size:12px;margin:6px 0 0">Returns include dividends. Score: quality 25%, growth 20%, valuation 20%, balance sheet 15%, trend 15%, dividend 5%.</p>
       <div class="tk-actions"><button class="btn primary" type="button" id="ltBuy"><i data-lucide="hand-coins"></i> Buy an amount</button>
         <button class="btn" type="button" id="ltPlan"><i data-lucide="calendar-plus"></i> Add to monthly plan</button></div>`;
     $("#ltBuy", el).addEventListener("click", () => openBuy(a, p));
@@ -128,7 +128,7 @@
           <div class="bt-grid"><div><span>Put in</span><b class="num">${td.fmt(d.invested, 0)}</b></div><div><span>Worth now</span><b class="num ${td.cls(d.value - d.invested)}">${td.fmt(d.value, 0)}</b></div>
           <div><span>Return a year</span><b class="num ${td.cls(d.irr)}">${td.pct(d.irr, 1)}</b></div><div><span>${td.esc(bn)}</span><b class="num muted">${db ? td.pct(db.irr, 1) : "–"}</b></div></div>
           <div class="bt-curve">${td.sparkline(d.path.map((x) => x[2]), 320, 46)}<span class="muted">${d.positiveYears}% of 12-month periods ended up</span></div></div>` : ""}
-        <p class="muted" style="font-size:11.5px;margin:6px 0 0">${td.esc(b.note)} Past returns don't guarantee future ones.</p></div>`;
+        <p class="muted" style="font-size:12px;margin:6px 0 0">${td.esc(b.note)} Past returns don't guarantee future ones.</p></div>`;
     } catch (e) { el.innerHTML = `<p class="muted" style="font-size:13px">History unavailable: ${td.esc(e.message)}</p>`; }
   }
 
@@ -386,7 +386,7 @@
     }
     const tops = Object.entries(exposure).sort((a, b) => b[1] - a[1]).slice(0, 6);
     const rows = [];
-    const row = (label, value, ok, hint) => rows.push(`<li class="${ok ? "" : "no"}"><span>${label}</span><b class="num">${value}</b>${hint ? `<small>${hint}</small>` : ""}</li>`);
+    const row = (label, value, ok, hint) => rows.push(`<li class="${ok ? "" : "no"}"><span><i data-lucide="${ok ? "circle-check" : "triangle-alert"}" aria-hidden="true"></i><span class="sr-only">${ok ? "OK: " : "Check: "}</span>${label}</span><b class="num">${value}</b>${hint ? `<small>${hint}</small>` : ""}</li>`);
     const sorted = positions.slice().sort((a, b) => val(b) - val(a));
     const top5 = 100 * sorted.slice(0, 5).reduce((s, p) => s + val(p), 0) / total;
     const big = tops[0];
@@ -435,9 +435,10 @@
     }
     row("Currencies", Object.entries(ccys).sort((a, b) => b[1] - a[1]).map(([c, v]) => `${c} ${(100 * v / total).toFixed(0)}%`).join(" · "), true, "");
     if (acct.free != null) { const cp = 100 * acct.free / total; row("Cash", cp.toFixed(0) + "%", cp <= 10, cp > 10 ? "cash drag: idle money doesn't compound" : ""); }
+    if (window.lucide) setTimeout(() => window.lucide.createIcons(), 0);
     el.innerHTML = `<ul class="risk-list">${rows.join("")}</ul>
       ${tops.length ? `<h3 class="h3" style="margin-top:12px">What you really own (look-through)</h3><ul class="donut-legend">${tops.map(([s, v]) => `<li><span>${td.logo(s, 18)} ${td.esc(s)}</span><span class="num">${(100 * v / total).toFixed(1)}%</span></li>`).join("")}</ul>
-      <p class="muted" style="font-size:11.5px">ETF weights are approximate (${td.esc(L ? L.asOf : "")}).</p>` : ""}`;
+      <p class="muted" style="font-size:12px">ETF weights are approximate (${td.esc(L ? L.asOf : "")}).</p>` : ""}`;
   }
 
   async function plan(el, positions, acct, lt, rerender) {
@@ -484,9 +485,9 @@
         <td class="r num"><b>${buys[s] >= 0.5 ? td.money(buys[s], acct.ccy) : "–"}</b></td></tr>`).join("")}
       </tbody></table></div>
       <form class="form-row" id="mAdd" style="max-width:420px;margin-top:8px"><label class="field">Add a holding to the plan<input name="s" placeholder="e.g. VWRL.L" autocapitalize="characters"></label><button class="btn" type="submit">Add</button></form>
-      ${implicit ? `<p class="muted" style="font-size:12.5px">No targets set yet: a starting model is used, so new money goes to what's under-weight instead of copying today's mix. AI build-out names share at most ${THEME_CAP}%${core ? `, and a world ETF (${core}, in euros on Xetra) is the core for the rest` : ""}. Type your own target % to change it.</p>` : ""}
-      ${herd ? `<p class="muted" style="font-size:12.5px">${onSale} of your ${syms.length} holdings look "on sale" at the same time: that usually means the whole theme is falling together, so no extra money is tilted towards them this month.</p>` : ""}
-      <p class="muted" style="font-size:12.5px">Targets add up to ${tsum.toFixed(0)}%${Math.abs(tsum - 100) > 0.5 && tsum ? " (they're scaled to 100%)" : ""}. New money goes to what's furthest below target, a bit more to names "on sale" and less to stretched ones, so you rebalance without selling.
+      ${implicit ? `<p class="muted" style="font-size:13px">No targets set yet: a starting model is used, so new money goes to what's under-weight instead of copying today's mix. AI build-out names share at most ${THEME_CAP}%${core ? `, and a world ETF (${core}, in euros on Xetra) is the core for the rest` : ""}. Type your own target % to change it.</p>` : ""}
+      ${herd ? `<p class="muted" style="font-size:13px">${onSale} of your ${syms.length} holdings look "on sale" at the same time: that usually means the whole theme is falling together, so no extra money is tilted towards them this month.</p>` : ""}
+      <p class="muted" style="font-size:13px">Targets add up to ${tsum.toFixed(0)}%${Math.abs(tsum - 100) > 0.5 && tsum ? " (they're scaled to 100%)" : ""}. New money goes to what's furthest below target, a bit more to names "on sale" and less to stretched ones, so you rebalance without selling.
       In Trading 212 a <b>Pie</b> with these target % and <b>AutoInvest</b> does the monthly buying for you; in Revolut use a <b>recurring buy</b> for each holding.</p>`;
     const save = () => { td.store.set("targets", targets); rerender(); }; // editing one target saves today's mix for the rest
     $("#mAmt", el).addEventListener("change", (e) => { td.store.set("settings", Object.assign(td.settings(), { monthly: +e.target.value || 0 })); rerender(); });
@@ -524,11 +525,11 @@
           <b class="num">${f.hasKey ? '<span class="up">key set</span>' : "no key"}</b>${f.hasKey ? `<small>${f.callsToday || 0} calls today · ${f.cached || 0} answers saved${f.lastError ? ` · last issue: ${td.esc(f.lastError)}` : ""}</small>` : ""}</li>
         <li><span><b>FinanceDatabase</b><small>sector, industry and country for any stock; wider Challenger search</small></span><b class="num">${fdbTxt}</b></li>
         <li><span><b>Tailscale</b><small>use the dashboard on the iPhone away from home</small></span><b class="num"><a href="#" id="connPhone">set up →</a></b></li></ul>
-      ${f.fromEnv ? `<p class="muted" style="font-size:12.5px">The FMP key is set by the FMP_API_KEY environment variable.</p>` : `
+      ${f.fromEnv ? `<p class="muted" style="font-size:13px">The FMP key is set by the FMP_API_KEY environment variable.</p>` : `
       <form class="form-row" id="fmpForm" style="align-items:end;margin-top:8px">
         <label class="field" style="flex:1;min-width:220px">Financial Modeling Prep API key<input name="key" type="password" autocomplete="off" spellcheck="false" placeholder="${f.hasKey ? "•••••• saved (leave empty and Save to remove)" : "paste your key"}"></label>
         <button class="btn primary" type="submit">Save</button>${f.hasKey ? `<button class="btn" type="button" id="fmpTest">Test the key</button>` : ""}</form>
-      <p class="muted" style="font-size:12.5px;margin:6px 0 0">Get a free key at <b>financialmodelingprep.com</b> → Sign up → Dashboard → API key. The free plan allows about 250 calls a day; the dashboard saves answers for 7 days so that's enough. Non-US companies may need a paid plan: <b>Test the key</b> shows what yours covers. The key stays on this computer (dashboard/.fmp.json).</p>`}
+      <p class="muted" style="font-size:13px;margin:6px 0 0">Get a free key at <b>financialmodelingprep.com</b> → Sign up → Dashboard → API key. The free plan allows about 250 calls a day; the dashboard saves answers for 7 days so that's enough. Non-US companies may need a paid plan: <b>Test the key</b> shows what yours covers. The key stays on this computer (dashboard/.fmp.json).</p>`}
       <div id="fmpOut"></div>`;
     $("#connPhone", el).addEventListener("click", (e) => { e.preventDefault(); if (window.Trade) window.Trade.openPhone(); });
     const form = $("#fmpForm", el);
@@ -543,7 +544,7 @@
       try {
         const r = await td.api("/api/fmp/test");
         $("#fmpOut", el).innerHTML = `<ul class="risk-list">${r.results.map((x) => `<li class="${x.ok ? "" : "no"}"><span>${td.esc(x.symbol)}</span><b class="num">${x.ok ? "✓" : "✕"}</b><small>${td.esc(x.text)}</small></li>`).join("")}</ul>
-          ${r.results.some((x) => !x.ok && x.symbol !== "AAPL") ? `<p class="muted" style="font-size:12.5px">Stocks marked ✕ keep using their price history only.</p>` : ""}`;
+          ${r.results.some((x) => !x.ok && x.symbol !== "AAPL") ? `<p class="muted" style="font-size:13px">Stocks marked ✕ keep using their price history only.</p>` : ""}`;
       } catch (err) { $("#fmpOut", el).innerHTML = `<p class="error">${td.esc(err.message)}</p>`; }
     });
   }
@@ -746,16 +747,16 @@
       const r = rebalPlan(values, targets, monthly);
       const m0 = (x) => td.money(x, ccy).replace(/[.,]\d\d(?=\D*$)/, "");
       const tsum = Object.values(targets).reduce((a, b) => a + (+b || 0), 0);
-      el.innerHTML = `<p class="muted" style="margin:0 0 12px;font-size:13.5px">Set the mix you want. New money goes to the parts that are below target, so you get there without selling (no tax, no bad timing).</p>
+      el.innerHTML = `<p class="muted" style="margin:0 0 12px;font-size:14px">Set the mix you want. New money goes to the parts that are below target, so you get there without selling (no tax, no bad timing).</p>
         <div class="rb-rows">${BUCKETS.map((b) => {
           const now = r.now[b.id], tg = r.target[b.id], over = now > tg + 2, under = now < tg - 2;
           return `<div class="rb-row"><div class="rb-head"><b>${td.esc(b.name)}</b><span class="muted">${td.esc(members[b.id].join(", ") || b.hint)}</span></div>
             <div class="rb-bar" title="now ${now.toFixed(0)}%, target ${tg.toFixed(0)}%"><span class="${over ? "over" : under ? "under" : "ok"}" style="width:${Math.min(100, now).toFixed(1)}%"></span><i style="left:${Math.min(100, tg).toFixed(1)}%"></i></div>
-            <div class="rb-nums"><span>now <b class="num">${now.toFixed(0)}%</b> (${m0(values[b.id])})</span>
+            <div class="rb-nums"><span>now <b class="num">${now.toFixed(0)}%</b> (${m0(values[b.id])}) <em class="rb-st">${over ? "above target" : under ? "below target" : "on target"}</em></span>
               <label>target <input type="number" min="0" max="100" step="5" data-b="${b.id}" value="${targets[b.id]}" aria-label="Target for ${td.esc(b.name)}">%</label>
               <span>buy <b class="num">${monthly ? m0(r.per[b.id]) : "–"}</b>/month</span></div></div>`;
         }).join("")}</div>
-        ${tsum !== 100 ? `<p class="muted" style="font-size:12.5px">Your targets add up to ${tsum}%: they are scaled to 100%.</p>` : ""}
+        ${tsum !== 100 ? `<p class="muted" style="font-size:13px">Your targets add up to ${tsum}%: they are scaled to 100%.</p>` : ""}
         <div class="rb-out">${!monthly ? `Set your monthly amount in the 10-year plan to see how long it takes.`
           : r.months === 0 ? `<b>You are on target.</b> Split each month's ${m0(monthly)} by the targets above.`
             : r.months === Infinity ? `A part with a 0% target can't shrink by buying alone: give it a small target, or sell it.`
@@ -782,7 +783,7 @@
     const isFundName = (p) => /\bETF\b|UCITS|\bfund\b/i.test(p.name || "") || /ETF|FUND/i.test((p.q && p.q.type) || "");
     const mine = [...new Set(positions.filter((p) => !isFundName(p)).map((p) => p.symbol))];
     const saved = td.store.get("pieList", null);
-    el.innerHTML = `<p class="muted" style="margin:0 0 10px;font-size:13.5px">Type the stocks of a pie and get a percentage for each: steadier, higher-quality companies get more, very jumpy ones less, speculative ones a small fixed slice. Type the result into your Trading 212 pie yourself: this site never changes your account.</p>
+    el.innerHTML = `<p class="muted" style="margin:0 0 10px;font-size:14px">Type the stocks of a pie and get a percentage for each: steadier, higher-quality companies get more, very jumpy ones less, speculative ones a small fixed slice. Type the result into your Trading 212 pie yourself: this site never changes your account.</p>
       <form id="pieForm" class="pie-form" autocomplete="off">
         <label class="field" style="flex:1 1 320px">Stocks (tickers separated by commas)<textarea id="pieSyms" rows="2" spellcheck="false" placeholder="TSM, ASML, NVDA, AMD">${td.esc((saved && saved.length ? saved : mine).join(", "))}</textarea></label>
         <label class="field">Most for one stock %<input id="pieCap" type="number" min="5" max="50" step="1" value="${+td.store.get("pieCap", 14)}"></label>
@@ -810,7 +811,7 @@
           ${grp ? `<td class="r num ${now != null && now > r.weight + 3 ? "down" : ""}">${held[r.symbol] ? now.toFixed(0) + "%" : "–"}</td>` : ""}
           <td class="r num">${r.score ?? "–"}</td><td class="r num">${r.vol}%</td><td class="why">${td.esc(r.why)}</td></tr>`; }).join("")}</tbody></table></div>
         <div class="rb-out">With these percentages the pie's average yearly swing is about <b>${d.avgSwing}%</b>, against <b>${d.equalSwing}%</b> with equal slices. ${grp ? `"You hold now" is each stock's share of what you own in this list; red means well above the suggestion. ` : ""}Change the percentages in your pie and let new money fill the gaps: the <b>Rebalance</b> button in Trading 212 sells shares, which can mean tax.</div>
-        ${d.skipped.length ? `<p class="muted" style="font-size:12.5px">Left out (no price history): ${d.skipped.map((x) => td.esc(x.symbol)).join(", ")}. Non-US shares need the exchange ending, for example ASM.AS, 000660.KS, 6857.T.</p>` : ""}
+        ${d.skipped.length ? `<p class="muted" style="font-size:13px">Left out (no price history): ${d.skipped.map((x) => td.esc(x.symbol)).join(", ")}. Non-US shares need the exchange ending, for example ASM.AS, 000660.KS, 6857.T.</p>` : ""}
         <p style="margin:10px 0 0"><button class="btn sm" type="button" id="pieCopy"><i data-lucide="copy"></i> Copy the list</button></p>
         <p class="muted" style="font-size:12px;margin:8px 0 0">Rule: weight follows (long-term score)² divided by the yearly swing of the last 12 months; stocks with a score under 45 or less than 40 weeks of prices get ${2}% each; nothing above your maximum. A better mix lowers the risk from one stock, not the risk of the whole theme. Past swings don't predict the next ones. Not advice.</p>`;
       $("#pieCopy", el).addEventListener("click", () => td.copyText(d.rows.map((r) => `${r.symbol} ${r.weight}%`).join("\n")).then(() => td.toast("List copied")).catch(() => td.toast("Could not copy")));

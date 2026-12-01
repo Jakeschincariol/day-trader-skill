@@ -34,7 +34,7 @@
   const meter = (score) => `<span class="meter" title="Signal score ${score}/100"><i><b class="${score >= 75 ? "hi" : score >= 50 ? "mid" : "lo"}" style="width:${score}%"></b></i><span class="num">${score}</span></span>`;
   const logo = (sym, size) => `<img class="logo" src="/logo/${encodeURIComponent(sym)}" alt="" width="${size || 28}" height="${size || 28}" loading="lazy" decoding="async">`;
   const isLT = () => (settings().mode || "lt") === "lt";
-  const skeleton = (rows) => Array.from({ length: rows || 6 }, () => '<div class="skeleton"></div>').join("");
+  const skeleton = (rows, msg) => (msg ? `<p class="load-msg" role="status">${esc(msg)}</p>` : "") + Array.from({ length: rows || 6 }, () => '<div class="skeleton"></div>').join("");
   function toast(msg) {
     const t = $("#toast"); t.textContent = msg; t.hidden = false;
     clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), 3200);
@@ -169,7 +169,7 @@
           <button type="button" class="btn sm" aria-label="Reverse order">${dir > 0 ? "↑" : "↓"}</button></label>
         <div class="table-wrap"><table class="rt"><thead><tr>${cols.map((c) =>
         `<th class="${c.r ? "r" : ""} ${c.sm ? "hide-sm" : ""}" data-k="${c.key}" aria-sort="${c.key === key ? (dir > 0 ? "ascending" : "descending") : "none"}" scope="col">${c.label ? `<button type="button" class="th-btn">${c.label}</button>` : `<span class="sr-only">Watch</span>`}</th>`).join("")}</tr></thead>` +
-        `<tbody>${sorted.map((r) => `<tr data-sym="${esc(r.symbol)}">${cols.map((c) => `<td class="${c.r ? "r num" : ""} ${c.sm ? "hide-sm" : ""} c-${c.key}">${c.html(r)}</td>`).join("")}</tr>`).join("") ||
+        `<tbody>${sorted.map((r) => `<tr data-sym="${esc(r.symbol)}">${cols.map((c) => `<td class="${c.r ? "r num" : ""} ${c.sm ? "hide-sm" : ""} c-${c.key}"${c.label ? ` data-label="${esc(c.label)}"` : ""}>${c.html(r)}</td>`).join("")}</tr>`).join("") ||
         `<tr><td colspan="${cols.length}" class="empty">Nothing matches.</td></tr>`}</tbody></table></div>`;
       $$("th .th-btn", el).forEach((b) => b.addEventListener("click", () => { const k = b.parentElement.dataset.k; dir = k === key ? -dir : -1; key = k; paint(); }));
       $(".sort-sm select", el).addEventListener("change", (e) => { key = e.target.value; dir = -1; paint(); });
@@ -182,14 +182,15 @@
     }
     paint();
   }
-  const symCell = (r) => `<span class="symwrap">${logo(r.symbol)}<span><a class="sym" href="#/stock/${encodeURIComponent(r.symbol)}">${esc(r.symbol)}</a><span class="nm">${esc(r.name || "")}</span></span></span>`;
+  const shortName = (n) => String(n || "").replace(/,?\s+(Inc\.?|Incorporated|Corporation|Corp\.?|Company Limited|Co\.,? Ltd\.?|Limited|Ltd\.?|plc|PLC|N\.V\.|S\.A\.|SE|AG|Holdings?|Group)\.?$/i, "").replace(/,?\s+(Inc\.?|Corporation|Corp\.?|Limited|Ltd\.?)$/i, "").trim();
+  const symCell = (r) => `<span class="symwrap">${logo(r.symbol)}<span><a class="sym" href="#/stock/${encodeURIComponent(r.symbol)}">${esc(r.symbol)}</a><span class="nm" title="${esc(r.name || "")}">${esc(shortName(r.name))}</span></span></span>`;
   const star = (sym) => `<button class="star ${watchlist().includes(sym) ? "on" : ""}" data-sym="${esc(sym)}" aria-label="Toggle watchlist ${esc(sym)}" title="Watchlist">★</button>`;
   const ltOf = (r) => ("lt" in r ? r.lt || {} : r); // market rows carry .lt; long-term profiles are used directly
   const LTC = {
     score: { key: "lts", label: "Long-term score", val: (r) => ltOf(r).score, html: (r) => { const p = ltOf(r); return p.score == null ? `<span class="muted">…</span>` : `${meter(p.score)}<span class="nm">${esc(p.band || "")}</span>`; } },
     zone: { key: "zone", label: "Buy zone", val: (r) => ({ "Accumulate+": 4, Accumulate: 3, Stretched: 2, Speculative: 1 }[ltOf(r).zone] || 0), html: (r) => window.LT ? window.LT.zoneBadge(ltOf(r).zone) : "" },
     c5: { key: "c5", label: "5y a year", r: true, val: (r) => (ltOf(r).history || {}).cagr5, html: (r) => { const v = (ltOf(r).history || {}).cagr5; return `<span class="${cls(v)}">${pct(v, 1)}</span>`; } },
-    ath: { key: "ath", label: "From high", r: true, sm: true, val: (r) => ltOf(r).fromATH, html: (r) => { const v = ltOf(r).fromATH; return `<span class="${cls(v)}">${pct(v, 0)}</span>`; } },
+    ath: { key: "ath", label: "From high", r: true, sm: true, val: (r) => ltOf(r).fromATH, html: (r) => { const v = ltOf(r).fromATH; return `<span class="muted">${pct(v, 0)}</span>`; } },
   };
   const COLS = {
     star: { key: "star", label: "", val: (r) => (watchlist().includes(r.symbol) ? 1 : 0), html: (r) => star(r.symbol) },
@@ -266,7 +267,7 @@
       </div>
       <div id="moodBanner" style="margin-bottom:16px"></div>
       <div class="grid g2">
-        <div class="card"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="list-checks"></i>Your stocks today</h2><span style="display:flex;gap:10px;align-items:center"><span class="muted hide-sm" style="font-size:12.5px">entry check for each holding</span><a href="#/portfolio">Portfolio →</a></span></div><div id="today">${skeleton(5)}</div></div>
+        <div class="card"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="list-checks"></i>Your stocks today</h2><span style="display:flex;gap:10px;align-items:center"><span class="muted hide-sm" style="font-size:13px">entry check for each holding</span><a href="#/portfolio">Portfolio →</a></span></div><div id="today">${skeleton(5)}</div></div>
         <div class="card brief-card"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="sunrise"></i>Your briefing</h2><span style="display:flex;gap:10px;align-items:center">${rf("brief")}<a href="#/news?tab=cal">Calendar →</a></span></div><div id="brief">${skeleton(4)}</div></div>
       </div>
       <div class="card" id="saleCard" style="margin-top:16px"${lt ? " hidden" : ""}><div class="card-head"><h2>${lt ? "Quality on sale" : "Top Strong Buys"}</h2><span style="display:flex;gap:10px;align-items:center">${rf("market")}<a href="#/signals">See all →</a></span></div><div id="top">${skeleton(8)}</div></div>
@@ -350,7 +351,7 @@
     boxV.innerHTML = `<div class="hero-head"><span class="hero-k">My portfolio · ${esc(src)}</span>
         <div class="seg" id="heroRange" role="group" aria-label="Chart period"><button type="button" data-r="6M">6M</button><button type="button" data-r="1Y">1Y</button><button type="button" data-r="All">All</button></div></div>
       <div class="hero-val"><span class="big" data-count="${pf.value}" data-fmt="money:${esc(pf.ccy)}">${money(pf.value, pf.ccy)}</span>
-        <span class="gain ${cls(pf.ppl)}">${pf.ppl >= 0 ? "+" : ""}${money(pf.ppl, pf.ccy)}${cost > 0 ? ` (${pct(100 * pf.ppl / cost, 1)})` : ""} gain so far</span></div>
+        <span class="gain ${cls(pf.ppl)}">${pf.ppl >= 0 ? "+" : ""}${money(pf.ppl, pf.ccy)}${cost > 0 ? ` (${pct(100 * pf.ppl / cost, 1)})` : ""} <span class="gain-w">gain so far</span></span></div>
       <div class="hero-chart" id="heroChart"><div class="skeleton" style="height:100%"></div></div>
       <div class="hero-legend"><span><i></i>Value</span><span><i class="dash"></i>Money you put in</span></div>`;
     // positions with a value in the account currency, for themes and the entry list
@@ -400,7 +401,7 @@
           <a href="#/portfolio" class="plan-link">Change the targets →</a>`;
       }).catch(() => {});
     }
-    if (!h || !h.dates || !h.dates.length) { $("#heroChart").innerHTML = `<p class="muted" style="font-size:13px">No history yet.</p>`; return; }
+    if (!h || !h.dates || !h.dates.length) { $("#heroChart").innerHTML = `<p class="muted" style="font-size:13px">No history yet.</p>`; const lg = $(".hero-legend"); if (lg) lg.hidden = true; return; }
     let range = store.get("heroRange", "1Y");
     const paint = () => { $$("#heroRange button").forEach((b) => b.classList.toggle("on", b.dataset.r === range)); heroChart($("#heroChart"), h, range); };
     $("#heroRange").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; range = b.dataset.r; store.set("heroRange", range); paint(); });
@@ -425,6 +426,7 @@
         <span class="vd">${v ? `<b class="${esc(v.tone)}">${esc(v.label)}</b><span class="why">${esc(v.text)}${v.note ? " " + esc(v.note) : ""}</span>` : e === null ? `<span class="why">Entry check unavailable</span>` : `<span class="why">Checking…</span>`}</span></a>`;
     };
     el.innerHTML = list.map((x) => row(x)).join("");
+    setTimeout(() => { if (my === routeId) $$("#today .why").forEach((w) => { if (w.textContent === "Checking…") w.textContent = "Still checking: the first time after starting can take a minute."; }); }, 20000);
     const syms = list.map((x) => x.symbol);
     // momentum only adds a note: show the verdicts first, add the note when it arrives (slow the first time)
     const momP = api(`/api/momentum?symbols=${encodeURIComponent(syms.join(","))}&tf=d`).catch(() => null);
@@ -455,8 +457,8 @@
       <div class="kp-bar" aria-hidden="true"><span class="${tone}" style="width:${k.score}%"></span></div>
       ${k.reasons.length ? `<ul class="kp-list">${k.reasons.map((r) => `<li><span>${esc(r.text)}</span><b class="num">+${r.points}</b></li>`).join("")}</ul>` : `<p class="sec" style="margin:10px 0 0">No warning signs found.</p>`}
       ${k.numberTwo && k.numberTwo.length ? `<p class="muted" style="font-size:13px;margin:8px 0 0">Number two: ${k.numberTwo.map((o) => `${esc(o.name)} (${esc(o.title)})`).join(", ")}</p>` : ""}
-      ${k.unknown && k.unknown.length ? `<p class="muted" style="font-size:12.5px;margin:6px 0 0">Not known, so not counted: ${esc(k.unknown.join(", "))}.</p>` : ""}
-      <p class="muted" style="font-size:11.5px;margin:8px 0 0">0–29 low, 30–54 medium, 55+ high. A warning light, not a prediction: founder-led companies can also be a strength. It does not change the buy advice. Source: ${esc(k.source || "")}, refreshed weekly.</p>`;
+      ${k.unknown && k.unknown.length ? `<p class="muted" style="font-size:13px;margin:6px 0 0">Not known, so not counted: ${esc(k.unknown.join(", "))}.</p>` : ""}
+      <p class="muted" style="font-size:12px;margin:8px 0 0">0–29 low, 30–54 medium, 55+ high. A warning light, not a prediction: founder-led companies can also be a strength. It does not change the buy advice. Source: ${esc(k.source || "")}, refreshed weekly.</p>`;
   }
 
   async function homeMarket() {
@@ -517,7 +519,7 @@
         <input type="text" id="filter" placeholder="Filter symbol or name" aria-label="Filter">
         ${rf("screener")}
       </div>
-      <div class="card" id="tbl">${skeleton(14)}</div>`;
+      <div class="card" id="tbl">${skeleton(14, "Loading prices and ratings… about 10 seconds the first time.")}</div>`;
     let rows = await getScreener();
     if (!$("#tbl")) return;
     const u = await getUniverse();
@@ -685,7 +687,7 @@
             <div class="callout">${esc(a.entryWhy)}</div>
             ${p ? `<div class="plan"><div><div class="k">Entry</div><div class="v num">${fmt(p.entry, dp(p.entry))}</div></div><div><div class="k">Stop loss (−${p.riskPct}%)</div><div class="v num down">${fmt(p.stop, dp(p.stop))}</div></div>
               <div><div class="k">Target 1 · 2R</div><div class="v num up">${fmt(p.target1, dp(p.target1))}</div></div><div><div class="k">Target 2 · 3R</div><div class="v num up">${fmt(p.target2, dp(p.target2))}</div></div></div>
-              ${p.resistance ? `<p class="muted" style="font-size:12.5px;margin:8px 0 0"><i data-lucide="triangle-alert" class="ico"></i> The 52-week high (${fmt(p.resistance, dp(p.resistance))}) sits before target 1: expect selling there.</p>` : ""}
+              ${p.resistance ? `<p class="muted" style="font-size:13px;margin:8px 0 0"><i data-lucide="triangle-alert" class="ico"></i> The 52-week high (${fmt(p.resistance, dp(p.resistance))}) sits before target 1: expect selling there.</p>` : ""}
               <h2 style="margin-top:16px">Position size</h2>
               <div class="sec" id="sizeOut">${skeleton(1)}</div>
               <div class="tk-actions" style="margin-top:12px"><button class="btn primary" id="ticketBtn" type="button"><i data-lucide="clipboard-list"></i> Prepare Trading 212 order</button></div>` : `<p class="muted">No entry plan: there is no buy setup today.</p>`}
@@ -702,9 +704,9 @@
         <div class="deep-box" id="deepBox"></div>
         <div class="legend dc-legend"><span><i style="background:#ec835a"></i>EMA 21 (fast average)</span><span><i style="background:#f0efec"></i>SMA 50 (slow average)</span><span><i class="dash"></i>Highest price of the period</span><span><b style="color:#199e70">E</b> results day (estimated from the price reaction)</span><span><b style="color:#3fcf3f">●</b> / <b style="color:#ff7a7a">●</b> momentum turned up from oversold / down from overbought</span></div>
         <p class="muted" style="font-size:12px;margin:6px 0 0">Momentum waves (WaveTrend 10/21) swing between about -100 and +100: below -53 is oversold, above +53 overbought. MACD (12/26/9) shows whether buyers (line above its signal) or sellers are in control; the bars show how strong. These are standard trader tools for timing, not a view on the business. Not advice.</p></div>
-      ${a.type === "EQUITY" ? `<div class="card" style="margin-top:16px" id="insCard"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="users"></i>Insiders and big funds</h2><span class="muted" style="font-size:12.5px">who is buying and selling ${esc(a.symbol)}</span></div><div id="insBox">${skeleton(3)}</div></div>` : ""}
-      ${a.type === "EQUITY" ? `<div class="card" style="margin-top:16px" id="kpCard"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="user-round"></i>Key person risk</h2><span class="muted" style="font-size:12.5px">how much ${esc(a.symbol)} depends on one leader</span></div><div id="kpBox">${skeleton(4)}</div></div>` : ""}
-      <div class="card" style="margin-top:16px"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="line-chart"></i>If you invest every month in ${esc(a.symbol)}</h2><span class="muted" style="font-size:12.5px">set your own amount</span></div><div id="stockFc">${skeleton(5)}</div></div>
+      ${a.type === "EQUITY" ? `<div class="card" style="margin-top:16px" id="insCard"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="users"></i>Insiders and big funds</h2><span class="muted" style="font-size:13px">who is buying and selling ${esc(a.symbol)}</span></div><div id="insBox">${skeleton(3)}</div></div>` : ""}
+      ${a.type === "EQUITY" ? `<div class="card" style="margin-top:16px" id="kpCard"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="user-round"></i>Key person risk</h2><span class="muted" style="font-size:13px">how much ${esc(a.symbol)} depends on one leader</span></div><div id="kpBox">${skeleton(4)}</div></div>` : ""}
+      <div class="card" style="margin-top:16px"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="line-chart"></i>If you invest every month in ${esc(a.symbol)}</h2><span class="muted" style="font-size:13px">set your own amount</span></div><div id="stockFc">${skeleton(5)}</div></div>
       <div class="card" id="hourlyCard" style="margin-top:16px" hidden></div>
       <div class="grid g2" style="margin-top:16px">
         <div class="card"><div class="card-head"><h2>Performance overview</h2>${rf("perf")}</div><p class="muted" style="font-size:12px;margin:-6px 0 10px">Price return vs the S&amp;P 500</p><div id="perf">${skeleton(3)}</div></div>
@@ -800,6 +802,8 @@
         const v = window.LT.combined({ zone: (lp && lp.zone) || e.zone, entry: e, mom: mom && !mom.error ? mom : null, theme: window.LT.themeFor(ctx, a.symbol), size: window.LT.sizeFor(ctx, a.symbol) });
         if (!$("#entryStrip")) return;
         if (window.LT.logAdvice) window.LT.logAdvice([{ symbol: a.symbol, verdict: v.key }]);
+        const lb = $("#ltBuy");
+        if (lb) { const hold = ["Trim", "Theme full", "Review thesis", "Wait"].includes(v.key); lb.classList.toggle("primary", !hold); lb.title = hold ? `The advice is "${v.label}": buying is still possible, but not the main step here.` : ""; }
         s.className = "entry-strip " + v.tone; s.hidden = false;
         s.innerHTML = `<i data-lucide="crosshair"></i><span>Right moment to buy? <b>${esc(v.label)}</b></span><span class="muted">${esc(v.text)}${v.note ? " " + esc(v.note) : ""}</span>` +
           (lp && lp.score != null ? `<span class="muted">Long-term score <b>${lp.score}</b></span>` : "") + `<span class="go">Details ↓</span>`;
@@ -1003,17 +1007,18 @@
     if (current) { try { current(); } catch (e) { /* ignore */ } current = null; }
     const lt = isLT();
     view.innerHTML = `<div class="page-title"><h1>Portfolio</h1><p class="sub">${lt ? "What to keep buying, hold or trim, your monthly plan, diversification and dividends." : "A live rating and exit check on every position."} Trading 212 is read only: this site never places orders.</p></div>
+      <nav class="sec-bar" id="secBar" aria-label="Sections of this page"></nav>
       <div class="card hero-card kpi-strip" id="pstats">${skeleton(3)}</div>
-      <div class="card" style="margin-top:16px"><div class="card-head"><h2><i data-lucide="briefcase"></i>Positions</h2><span style="display:flex;gap:8px;align-items:center"><button class="btn sm" type="button" id="xlsxBtn" title="Holdings, monthly value, dividends: for Excel, Google Sheets or Mizantiq"><i data-lucide="file-spreadsheet"></i> Export</button>${rf("pos")}</span></div><div id="ptbl">${skeleton(8)}</div></div>
+      <div class="card" style="margin-top:16px"><div class="card-head"><h2><i data-lucide="briefcase"></i>Positions</h2><span style="display:flex;gap:8px;align-items:center"><button class="btn sm" type="button" id="xlsxBtn" title="Holdings, monthly value, dividends: for Excel, Google Sheets or Mizantiq"><i data-lucide="file-spreadsheet"></i> Export</button>${rf("pos")}</span></div><div id="ptbl">${skeleton(8, "Loading your positions and today's prices… about 10 seconds the first time.")}</div></div>
       <div class="grid g2" style="margin-top:16px">
         <div class="card"><div class="card-head"><h2><i data-lucide="${lt ? "shapes" : "shield"}"></i>${lt ? "Diversification" : "Risk check"}</h2>${rf("pos")}</div><div id="riskBox">${skeleton(4)}</div></div>
         <div class="card"><div class="card-head"><h2><i data-lucide="pie-chart"></i>Allocation</h2>${rf("pos")}</div><div id="alloc">${skeleton(4)}</div></div>
       </div>
-      ${lt ? `<div class="card" style="margin-top:16px"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="scale"></i>Rebalancing tracker</h2><span class="muted" style="font-size:12.5px">your target mix and how to get there with new money</span></div><div id="rebalBox">${skeleton(5)}</div></div>` : ""}
-      ${lt ? `<div class="card" style="margin-top:16px"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="activity"></i>Stress test</h2><span class="muted" style="font-size:12.5px">real past crashes, replayed on what you own today</span></div><div id="stressBox">${skeleton(4)}</div></div>
-      <div class="card" style="margin-top:16px"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="history"></i>How the advice did</h2><span class="muted" style="font-size:12.5px">this dashboard's own calls, checked later</span></div><div id="adviceBox">${skeleton(2)}</div></div>
-      <div class="card" style="margin-top:16px"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="waves"></i>Where your ups and downs come from</h2><span class="muted" style="font-size:12.5px">share of money vs share of swings, and a bad month</span></div><div id="swingBox">${skeleton(4)}</div></div>` : ""}
-      ${lt ? `<details class="card fold" style="margin-top:16px" id="pieCard" ${store.get("pieOpen", false) ? "open" : ""}><summary class="card-head"><h2><i data-lucide="pie-chart"></i>Pie optimizer</h2><span class="muted" style="font-size:12.5px">a percentage for each stock of a pie</span></summary><div id="pieBox"></div></details>` : ""}
+      ${lt ? `<div class="card" style="margin-top:16px"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="scale"></i>Rebalancing tracker</h2><span class="muted" style="font-size:13px">your target mix and how to get there with new money</span></div><div id="rebalBox">${skeleton(5)}</div></div>` : ""}
+      ${lt ? `<div class="card" data-fold style="margin-top:16px"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="activity"></i>Stress test</h2><span class="muted" style="font-size:13px">real past crashes, replayed on what you own today</span></div><div id="stressBox">${skeleton(4)}</div></div>
+      <div class="card" data-fold style="margin-top:16px"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="history"></i>How the advice did</h2><span class="muted" style="font-size:13px">this dashboard's own calls, checked later</span></div><div id="adviceBox">${skeleton(2)}</div></div>
+      <div class="card" data-fold style="margin-top:16px"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="waves"></i>Where your ups and downs come from</h2><span class="muted" style="font-size:13px">share of money vs share of swings, and a bad month</span></div><div id="swingBox">${skeleton(4)}</div></div>` : ""}
+      ${lt ? `<details class="card fold" style="margin-top:16px" id="pieCard" ${store.get("pieOpen", false) ? "open" : ""}><summary class="card-head"><h2><i data-lucide="pie-chart"></i>Pie optimizer</h2><span class="muted" style="font-size:13px">a percentage for each stock of a pie</span></summary><div id="pieBox"></div></details>` : ""}
       ${lt ? `<div class="grid g2" style="margin-top:16px">
         <div class="card"><div class="card-head"><h2><i data-lucide="calendar-check"></i>Monthly plan</h2></div><div id="planBox">${skeleton(5)}</div></div>
         <div class="card"><div class="card-head"><h2><i data-lucide="coins"></i>Dividends</h2>${rf("divs")}</div><div id="divBox"><p class="muted">Link Trading 212 to see the dividends you receive.</p></div></div></div>` : ""}
@@ -1025,8 +1030,8 @@
         <div class="legend"><span><i style="background:var(--series-1)"></i>Portfolio value</span><span style="color:var(--text-muted)"><i class="dash"></i>Money invested (cost of shares held)</span><span style="color:var(--series-2)"><i class="dash"></i>Same money in a world index fund (VWRL)</span><span><i style="background:rgba(12,163,12,.4);height:10px"></i>Gain</span><span><i style="background:rgba(208,59,59,.4);height:10px"></i>Loss</span></div>
         <div id="phWarn" class="muted" style="font-size:12px;margin-top:6px"></div>
       </div>
-      <div class="card" style="margin-top:16px"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="telescope"></i>10-year plan</h2><span class="muted" style="font-size:12.5px">what monthly investing could grow to</span></div><div id="projBox">${skeleton(5)}</div></div>
-      <div class="card" style="margin-top:16px"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="grid-3x3"></i>How your holdings move together</h2>${rf("corr")}</div><div id="corrBox">${skeleton(5)}</div></div>
+      <div class="card" data-fold style="margin-top:16px"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="telescope"></i>10-year plan</h2><span class="muted" style="font-size:13px">what monthly investing could grow to</span></div><div id="projBox">${skeleton(5)}</div></div>
+      <div class="card" data-fold style="margin-top:16px"><div class="card-head" style="flex-wrap:wrap"><h2><i data-lucide="grid-3x3"></i>How your holdings move together</h2>${rf("corr")}</div><div id="corrBox">${skeleton(5)}</div></div>
       <div class="card" style="margin-top:16px${lt ? ";display:none" : ""}" id="journalCard"><div class="card-head"><h2>Trade journal</h2>${rf("journal")}</div><div id="journal"><p class="muted">Link Trading 212 to see your closed trades, win rate and average win and loss.</p></div></div>
       <h2 class="section-title">Accounts and settings</h2>
       <div class="grid g2">
@@ -1072,6 +1077,9 @@
     renderLink(t212);
     RF.pos = () => pages.portfolio("", new URLSearchParams());
     if (!$("#pstats")) return;
+    setupFolds(view);
+    sectionBar($("#secBar"), [["Positions", "#ptbl"], ["Mix", "#riskBox"], ["Targets", "#rebalBox"], ["Crashes", "#stressBox"], ["Ups and downs", "#swingBox"],
+      ["Advice record", "#adviceBox"], ["Monthly plan", "#planBox"], ["10 years", "#projBox"], ["Move together", "#corrBox"]]);
     RF.hist = () => loadHistory(state.t212);
     RF.journal = () => (window.Trade && state.t212 && !state.t212.error ? window.Trade.journal($("#journal")) : null);
     if (t212 && !t212.error && window.Trade) window.Trade.journal($("#journal")).then(() => stamp("journal"));
@@ -1149,7 +1157,7 @@
     $("#pstats").innerHTML = `
       <div class="kpi kpi-main"><span class="hero-k">Total value · ${[t ? "Trading 212 " + esc(t.env) : "", rv ? esc(rv.broker || "Revolut") : "", manual().length ? "manual" : ""].filter(Boolean).join(" + ") || "manual holdings"}</span>
         <span class="big" data-count="${total}" data-fmt="money:${esc(ccy)}">${money(total, ccy)}</span>
-        <span class="gain ${cls(ppl)}">${ppl >= 0 ? "+" : ""}${money(ppl, ccy)}${costBasis > 0 ? ` (${pct(100 * ppl / costBasis, 1)})` : ""} gain so far, not sold</span></div>
+        <span class="gain ${cls(ppl)}">${ppl >= 0 ? "+" : ""}${money(ppl, ccy)}${costBasis > 0 ? ` (${pct(100 * ppl / costBasis, 1)})` : ""} <span class="gain-w">gain so far, not sold</span></span></div>
       <div class="kpi"><span class="hero-k">Free cash</span><b>${t ? money(t.cash.free, ccy) : "–"}</b><span>${t && t.cash.result != null ? "Realised gain " + money(t.cash.result, ccy) : "link Trading 212 to see cash"}</span></div>
       <div class="kpi"><span class="hero-k">${lt ? "To trim or review" : "Need attention"}</span><b class="${alerts ? "warn" : ""}">${alerts}</b><span>of ${positions.length} positions</span></div>
       <div class="kpi"><span class="hero-k">Positions</span><b>${new Set(positions.map((x) => x.symbol)).size}</b><span>${invested && !t && !rv ? "cost " + money(invested, ccy) : "different stocks and funds"}</span></div>`;
@@ -1498,7 +1506,7 @@
       </div>
       ${bar("Pattern match", x.similarity)}${x.growth == null ? `<div class="mbar"><span>Growth</span><i></i><em class="muted" title="Not enough earnings data">n/a</em></div>` : bar("Growth", x.growth)}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 6px"><span class="badge ${stageCls(x.stage)}">${esc(x.stage)}</span>${x.upside != null ? `<span class="badge ${x.upside >= 0 ? "b-buy" : "b-sell"}">Analysts ${pct(x.upside, 0)}</span>` : ""}</div>
-      <p class="sec" style="font-size:12.5px;margin:4px 0">Matches the legends on: ${x.matches.map(esc).join(", ")}</p>
+      <p class="sec" style="font-size:13px;margin:4px 0">Matches the legends on: ${x.matches.map(esc).join(", ")}</p>
       <button class="btn sm" type="button" aria-expanded="false" data-open="${esc(x.symbol)}" style="width:100%;margin-top:6px">Compare with the legends ▾</button>
       <div class="cand-detail" hidden></div></div>`;
     const openDetail = (sym, btn) => {
@@ -1574,6 +1582,49 @@
     if (params && params.get("tab") === "cal") $('#ns button[data-s="cal"]').click();
     else load(mine.length ? mine.slice(0, 25) : ["stock market news"]);
   };
+
+  // ------------------------------------------------------------ long pages: folding cards (phone) and a section bar
+  const foldMQ = window.matchMedia("(max-width: 760px)");
+  /** Phone: cards marked data-fold start closed; tapping the title opens them. Desktop: always open. */
+  function setupFolds(root) {
+    $$(".card[data-fold]", root).forEach((c) => {
+      const h = $(".card-head", c);
+      if (!h || h.dataset.foldReady) return;
+      h.dataset.foldReady = "1";
+      if (!foldMQ.matches) return;
+      h.setAttribute("role", "button"); h.tabIndex = 0;
+      const set = (open) => { c.classList.toggle("folded", !open); h.setAttribute("aria-expanded", String(open)); if (open) window.dispatchEvent(new Event("resize")); };
+      set(false);
+      h.addEventListener("click", (e) => { if (e.target.closest("button, a, select, input, label")) return; set(c.classList.contains("folded")); });
+      h.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); set(c.classList.contains("folded")); } });
+    });
+  }
+  /** A bar that stays under the top bar with a button per section of a long page. */
+  function sectionBar(bar, items) {
+    // height of what stays on top: the fixed search row on wide screens (the side menu is .top there), else the header
+    const topH = () => { const tools = $(".tools"), top = $(".top"); return tools && getComputedStyle(tools).position === "fixed" ? tools.offsetHeight : (top ? top.offsetHeight : 60); };
+    document.documentElement.style.setProperty("--top-h", topH() + "px");
+    if (!sectionBar.bound) { sectionBar.bound = true; window.addEventListener("resize", () => document.documentElement.style.setProperty("--top-h", topH() + "px")); }
+    const have = items.filter(([, sel]) => $(sel));
+    bar.innerHTML = have.map(([label, sel]) => `<button type="button" data-sec="${esc(sel)}">${esc(label)}</button>`).join("");
+    $$("button", bar).forEach((b) => b.addEventListener("click", () => {
+      const el = $(b.dataset.sec), card = el && (el.closest(".card") || el);
+      if (!card) return;
+      if (card.classList.contains("folded")) { const h = $(".card-head", card); if (h) h.click(); }
+      card.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    }));
+  }
+
+  // ------------------------------------------------------------ colour-blind friendly colours (blue for up, orange for down)
+  const applyCb = () => document.documentElement.classList.toggle("cb", !!store.get("cbColours", false));
+  applyCb();
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("#cbBtn");
+    if (!b) return;
+    store.set("cbColours", !store.get("cbColours", false)); applyCb();
+    b.setAttribute("aria-pressed", String(!!store.get("cbColours", false)));
+    toast(store.get("cbColours", false) ? "Colour-blind friendly colours on: blue for up, orange for down" : "Colour-blind friendly colours off");
+  });
 
   // ------------------------------------------------------------ router
   // phone: the bottom bar has 5 tabs; "More" opens one panel with every page marked hide-m in the menu

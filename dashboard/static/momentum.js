@@ -1,6 +1,6 @@
 /* Momentum page: momentum waves (WaveTrend 10/21) and MACD on your holdings and watchlist, with a plain tip per stock,
-   how past green dots worked out on that stock, the weekly picture as confirmation, and an optional hourly check
-   that tells you about new green dots while the dashboard is open. Uses helpers app.js shares on window.TD. */
+   how past buy signals worked out on that stock, the weekly picture as confirmation, and an optional hourly check
+   that tells you about new buy signals while the dashboard is open. Uses helpers app.js shares on window.TD. */
 (function () {
   "use strict";
   const T = () => window.TD;
@@ -8,14 +8,14 @@
   const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
 
   const SETUPS = {
-    "fresh-buy": { label: "Green dot", tone: "up", rank: 0, tip: "Momentum just turned up from oversold: one of the better moments for this month's buy." },
+    "fresh-buy": { label: "Buy signal", tone: "up", rank: 0, tip: "Momentum just turned up from oversold: one of the better moments for this month's buy." },
     "turning-up": { label: "Turning up", tone: "up", rank: 1, tip: "Momentum is turning up below zero: a fair moment to start buying, in parts." },
-    "oversold-wait": { label: "Oversold", tone: "flat", rank: 2, tip: "Oversold and still falling: wait for the green dot, or buy only a third of your amount now." },
+    "oversold-wait": { label: "Oversold", tone: "flat", rank: 2, tip: "Oversold and still falling: wait for the buy signal, or buy only a third of your amount now." },
     "rising-low": { label: "Rising", tone: "up", rank: 3, tip: "Momentum is rising but still below zero: fine for your regular amount." },
     neutral: { label: "Neutral", tone: "muted", rank: 4, tip: "Nothing special: stick to your monthly plan." },
     cooling: { label: "Cooling", tone: "flat", rank: 5, tip: "Momentum fading from high levels: no rush, a better price often comes in the next weeks." },
     overbought: { label: "Overbought", tone: "down", rank: 6, tip: "Overbought: don't chase. Keep the buy small or wait until the waves come back toward zero." },
-    "fresh-sell": { label: "Red dot", tone: "down", rank: 7, tip: "Momentum turned down from overbought: not a good moment to add. A long-term holder doesn't need to sell for this." },
+    "fresh-sell": { label: "Sell signal", tone: "down", rank: 7, tip: "Momentum turned down from overbought: not a good moment to add. A long-term holder doesn't need to sell for this." },
   };
   const TF = { h: "Hourly", d: "Daily", w: "Weekly" };
   const FILTERS = { all: "All", buy: "Buy moments", wait: "Oversold, wait", hot: "Overbought" };
@@ -24,7 +24,7 @@
   function tipFor(r, theme) {
     const s = SETUPS[r.setup] || SETUPS.neutral;
     let t = s.tip;
-    if (r.setup === "fresh-buy" && r.barOpen && r.lastSignal && r.lastSignal.ago === 0) t = "A green dot is forming on a bar that hasn't closed yet: it can still disappear. Check again after the close.";
+    if (r.setup === "fresh-buy" && r.barOpen && r.lastSignal && r.lastSignal.ago === 0) t = "A buy signal is forming on a bar that hasn't closed yet: it can still disappear. Check again after the close.";
     const w = r.weekly;
     if (["fresh-buy", "turning-up", "rising-low"].includes(r.setup)) {
       if (w && w.up && w.wt1 < 40) t += " The weekly waves agree: the strongest kind of setup.";
@@ -34,7 +34,7 @@
     if (r.setup === "oversold-wait" && w && w.up) t += " The weekly picture is still rising, so this dip is likely a pause.";
     const b = r.buyHistory;
     if (["fresh-buy", "turning-up"].includes(r.setup) && b && b.count >= MIN_DOTS && b.anyWorked != null && b.worked <= b.anyWorked)
-      t += ` Careful: on this stock green dots did no better than an ordinary day (${b.worked}% against ${b.anyWorked}%).`;
+      t += ` Careful: on this stock buy signals did no better than an ordinary day (${b.worked}% against ${b.anyWorked}%).`;
     // your money comes first: a full theme overrides any timing signal
     if (theme && theme.over && ["fresh-buy", "turning-up", "rising-low", "oversold-wait"].includes(r.setup))
       t = `Theme full: ${theme.name} is already ${theme.pct.toFixed(0)}% of your money, so new money goes elsewhere first. Timing only: ` + t.charAt(0).toLowerCase() + t.slice(1);
@@ -80,18 +80,18 @@
       </div>
       <div class="seg mo-filter" id="moFilter" role="group" aria-label="Show">${Object.entries(FILTERS).map(([k, v]) => `<button type="button" data-f="${k}">${v}</button>`).join("")}</div>
       <div class="card mo-hourly"><label class="check"><input type="checkbox" id="moHourly" ${td.store.get("momHourly", false) ? "checked" : ""}> <b>Hourly check</b></label>
-        <span class="muted">Every hour, check your stocks and watchlist and tell me when a new green dot appears on a closed daily bar (in Swing mode also hourly dots). Works while the dashboard is open in a browser tab.</span></div>
+        <span class="muted">Every hour, check your stocks and watchlist and tell me when a new buy signal appears on a closed daily bar (in Swing mode also hourly dots). Works while the dashboard is open in a browser tab.</span></div>
       <div id="moSum" class="mo-sum"></div>
       <div class="card" style="margin-top:12px"><div id="moRows">${td.skeleton(10)}</div></div>
       <details class="card fold" style="margin-top:16px"><summary class="card-head"><h2><i data-lucide="lightbulb"></i>How to use momentum for your entry</h2></summary>
         <ul class="mo-guide">
           <li><b>Decide what to buy first, then use momentum for when.</b> The long-term score says if a stock is worth owning; the waves only help you pay a better price.</li>
-          <li><b>Green dot = the best timing signal.</b> The fast wave crosses above the slow one while deep below zero (oversold). Selling is exhausted and buyers are coming back.</li>
-          <li><b>Oversold is not a buy yet.</b> Falling stocks can stay oversold for weeks. Wait for the green dot, or buy only a third and keep the rest for after the turn.</li>
-          <li><b>Check two time frames.</b> A daily green dot while the weekly waves are rising is the strongest setup. A daily green dot against a falling weekly is often only a pause: buy in parts.</li>
-          <li><b>Use hourly only for the exact day.</b> After a daily green dot, an hourly green dot helps pick the day to place the order. On its own, hourly is noise.</li>
-          <li><b>Overbought or a red dot: don't chase.</b> Keep your monthly amount small or wait for the waves to come back toward zero. You don't need to sell a long-term holding for this.</li>
-          <li><b>Check the record.</b> "Past green dots" shows how often this stock was higher afterwards. Below 50%, the signal hasn't worked well on that stock.</li>
+          <li><b>Buy signal (the green dot on the chart) = the best timing signal.</b> The fast wave crosses above the slow one while deep below zero (oversold). Selling is exhausted and buyers are coming back.</li>
+          <li><b>Oversold is not a buy yet.</b> Falling stocks can stay oversold for weeks. Wait for the buy signal, or buy only a third and keep the rest for after the turn.</li>
+          <li><b>Check two time frames.</b> A daily buy signal while the weekly waves are rising is the strongest setup. A daily buy signal against a falling weekly is often only a pause: buy in parts.</li>
+          <li><b>Use hourly only for the exact day.</b> After a daily buy signal, an hourly buy signal helps pick the day to place the order. On its own, hourly is noise.</li>
+          <li><b>Overbought or a sell signal (the red dot): don't chase.</b> Keep your monthly amount small or wait for the waves to come back toward zero. You don't need to sell a long-term holding for this.</li>
+          <li><b>Check the record.</b> "Past buy signals" shows how often this stock was higher afterwards. Below 50%, the signal hasn't worked well on that stock.</li>
           <li><b>Before results, wait.</b> Earnings can move a stock 10% in a day and wipe out any signal: buy part before, the rest after.</li>
         </ul>
         <p class="muted" style="font-size:12px">Momentum waves: WaveTrend (10, 21), oversold below -53, overbought above +53. MACD (12, 26, 9). Standard public indicators, computed from Yahoo prices. Past signals don't guarantee future ones. Not advice.</p>
@@ -113,7 +113,7 @@
       if (!data || !$("#moRows")) return;
       const ok = data.rows.filter((r) => !r.error);
       const n = (k) => ok.filter((r) => k.includes(r.setup)).length;
-      $("#moSum").innerHTML = `<span class="pill up">${n(["fresh-buy", "turning-up"])} buy moment${n(["fresh-buy", "turning-up"]) === 1 ? "" : "s"}</span><span class="pill flat">${n(["oversold-wait"])} oversold, wait</span><span class="pill down">${n(["overbought", "fresh-sell"])} overbought or red dot</span><span class="muted">${TF[data.tf]} candles · ${ok.length} stocks</span>`;
+      $("#moSum").innerHTML = `<span class="pill up">${n(["fresh-buy", "turning-up"])} buy moment${n(["fresh-buy", "turning-up"]) === 1 ? "" : "s"}</span><span class="pill flat">${n(["oversold-wait"])} oversold, wait</span><span class="pill down">${n(["overbought", "fresh-sell"])} overbought or sell signal</span><span class="muted">${TF[data.tf]} candles · ${ok.length} stocks</span>`;
       const keep = { all: () => true, buy: (r) => ["fresh-buy", "turning-up"].includes(r.setup), wait: (r) => r.setup === "oversold-wait", hot: (r) => ["overbought", "fresh-sell", "cooling"].includes(r.setup) }[filter];
       const rows = ok.filter(keep).sort((a, b) => (SETUPS[a.setup] || SETUPS.neutral).rank - (SETUPS[b.setup] || SETUPS.neutral).rank || a.wt1 - b.wt1);
       const bad = data.rows.filter((r) => r.error);
@@ -131,7 +131,7 @@
           <span class="mo-tip">${td.esc(tipFor(r, window.LT ? window.LT.themeFor(data.ctx, r.symbol) : null))}<small>${td.esc(histText(r.buyHistory, r, "green"))}</small></span>
         </div>`;
       }).join("") : `<p class="empty">Nothing in this group right now.</p>`) +
-        (bad.length ? `<p class="muted" style="font-size:12.5px;margin:10px 0 0">No data for ${bad.map((r) => td.esc(r.symbol)).join(", ")} (too little history or an unknown ticker).</p>` : "");
+        (bad.length ? `<p class="muted" style="font-size:13px;margin:10px 0 0">No data for ${bad.map((r) => td.esc(r.symbol)).join(", ")} (too little history or an unknown ticker).</p>` : "");
     };
     const load = async (fresh) => {
       paintSegs();
@@ -157,7 +157,7 @@
     $("#moHourly").addEventListener("change", async (e) => {
       td.store.set("momHourly", e.target.checked);
       if (e.target.checked && "Notification" in window && Notification.permission === "default") { try { await Notification.requestPermission(); } catch (er) { /* ignore */ } }
-      td.toast(e.target.checked ? "Hourly check on: I'll tell you about new green dots while the dashboard is open" : "Hourly check off");
+      td.toast(e.target.checked ? "Hourly check on: I'll tell you about new buy signals while the dashboard is open" : "Hourly check off");
       startHourly();
     });
     // opening a stock from here opens its Dig deeper chart too
@@ -168,7 +168,7 @@
     return () => {};
   }
 
-  // ------------------------------------------------------------ hourly check: new green dots while the dashboard is open
+  // ------------------------------------------------------------ hourly check: new buy signals while the dashboard is open
   let timer = null;
   async function checkNow() {
     const td = T();
@@ -192,7 +192,7 @@
     }
     td.store.set("momSeen", [...seen].slice(-300));
     if (!fresh.length) return;
-    const msg = "New green dot: " + fresh.join(", ") + ". Momentum turned up from oversold.";
+    const msg = "New buy signal: " + fresh.join(", ") + ". Momentum turned up from oversold.";
     td.toast(msg);
     if ("Notification" in window && Notification.permission === "granted") { try { new Notification("TraderDash momentum", { body: msg, icon: "/icon-192.png" }); } catch (e) { /* ignore */ } }
   }

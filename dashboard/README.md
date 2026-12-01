@@ -81,10 +81,51 @@ never places orders.
 
 ## Stress test (Portfolio page, long-term mode)
 
-What three bad markets would do to your money today, part by part (AI build-out / world funds / health care / everything else):
-**a normal correction** (-25% / -10% / -5% / -12%), **a 2022-type year** (-45% / -25% / -10% / -25%) and **a 2000-type crash**
-(-80% / -45% / -25% / -45%). It shows the loss in euros, how many months of your monthly savings that is, the loss per part, and what the same
-fall would cost with your target mix. These are rough falls taken from past crashes, not a forecast; use it to check you could hold on through one.
+Real past crashes replayed on what you own today, with daily prices (dividends in) converted to euros at the ECB rate of each day:
+**the dot-com crash** (March 2000 to October 2002), **the financial crisis** (October 2007 to March 2009), **the Covid crash** (2020),
+**the 2022 bear market** and **the 2025 tariff drop**. For each: how much you'd be down at the lowest point of your mix, how long until
+your money is back to today's value, how long while you keep buying your monthly amount, the fall per part (AI build-out / world funds /
+health care / everything else) and what your target mix would have lost. A holding that didn't exist yet (or has no prices that far back)
+uses its part's stand-in for those years: the chip index (SOX) for AI build-out, the S&P 500 for world funds and everything else, and the
+US health care fund XLV for health care. The card names them. The stocks you hold today are the ones that did well since, so a future fall
+could hit them harder. Not a forecast.
+
+## Where your ups and downs come from (Portfolio page, long-term mode)
+
+- **Separate bets**: how many independent bets your holdings add up to. Holdings that always move together count as one bet
+  (the diversification ratio squared, from 2 years of weekly moves in euros).
+- **Share of money vs share of ups and downs**, per part and per holding: for example AI build-out 84% of the money but 96% of the swings.
+- **A bad month**: today's mix over the last 10 years of month-end prices in euros. "1 month in 20 you lose more than €X", the average of
+  those months, and the worst month (holdings with a shorter history use their part's stand-in for the missing years).
+
+## How the advice did (Portfolio page, long-term mode)
+
+Each time Home, a stock page or the Portfolio page shows advice, it is noted on your computer (`dashboard/.advice-log.json`, git-ignored:
+date, ticker and advice only; one entry per stock, advice and month). 3, 6 and 12 months later each call is compared with a world fund
+(VWCE) in euros: "Good time to add: 11 of 19 beat it after 3 months". Until the first 3 months have passed, the card says when the first
+results come. With few calls, the result is luck more than skill.
+
+## Famous funds (menu: Find stocks → Famous funds)
+
+What 20 well-known investors held at the end of the last quarter, from their US 13F filings (read from Nasdaq, no key): Berkshire Hathaway,
+Situational Awareness, Altimeter, Coatue, Tiger Global, Whale Rock, ARK, Duquesne (Druckenmiller), Appaloosa (Tepper), Baillie Gifford,
+Fundsmith, Pershing Square, D1, Dragoneer, Lone Pine, Viking, Third Point, Soros, Bridgewater and Renaissance.
+
+- **Bought by several of them**: stocks that two or more of them opened or raised by 10% or more last quarter.
+- **Your holdings in their portfolios** and **sold out by several**.
+- **One fund at a time**: its 20 biggest positions (% of the fund, change since the quarter before: New, Added, Cut, Same), new positions and sales.
+
+Funds report up to 45 days after the quarter ends, and only US-listed shares: this is the past, not what they hold today. A fund whose last
+report is older than about 200 days is marked "old report" and left out of the totals. Use it to see how others think, not to copy trades.
+
+## Insiders and big funds (stock page, US-listed stocks)
+
+- **Insider buying**: open-market buys by the company's own directors and officers (Form 4 via Nasdaq) in the last 3 and 12 months.
+  Share grants, option exercises and planned sales don't count as buys. Sales are shown with the share planned in advance; insiders sell for
+  many reasons, so sales say much less than buys.
+- **Famous funds that hold it** (from the list above) and how they changed it, plus how all reporting funds moved (added, cut, new, sold out).
+
+Information only: it never changes the advice on the page.
 
 ## Export to a spreadsheet
 
@@ -123,6 +164,11 @@ sector, world/broad funds by fund name (world, ACWI, Europe, emerging markets, S
 ETF count as "everything else"). For each part: where you are now, the target, and how much of your monthly amount to put in.
 It shows how many months of buying get you to the target without selling (prices assumed flat, parts above target get nothing).
 Includes a list of UCITS ETF ideas per part, alternatives to VWCE included (Xetra tickers; FWRA in London).
+
+**ETF look-through** (Diversification card): what is inside your index funds. Each index's 10 largest holdings are refreshed daily from
+Yahoo (VWCE, EUNL, XDWH, VVSM and others are read directly), with the built-in list (`etf_lookthrough.json`) as the fallback. Indexes:
+S&P 500, Nasdaq 100, World, World health care, US health care, Semiconductors (US-listed and global) and Emerging markets.
+"Inside your funds" shows what they add, for example "NVDA in total: €9,234 (€8,000 direct + €1,234 through funds)".
 The 40% theme limit used for the AI build-out everywhere else is the same here (Diversification: *Biggest other theme* shows the
 biggest theme outside the AI build-out, which has its own row).
 
@@ -150,13 +196,14 @@ type the percentages in the app yourself and avoid its Rebalance button, which s
 ## Momentum (menu: Find stocks → Momentum)
 
 Momentum waves (WaveTrend 10/21) and MACD (12/26/9) for your holdings and watchlist (or both), plus any ticker you add, on hourly,
-daily or weekly candles. Each stock gets a status (Green dot, Turning up, Rising, Oversold, Neutral, Cooling, Overbought, Red dot),
-when the last dot happened, the weekly picture as a confirmation, the MACD, a plain tip for a long-term buyer, and how past green dots
+daily or weekly candles. Each stock gets a status (Buy signal, Turning up, Rising, Oversold, Neutral, Cooling, Overbought, Sell signal;
+the buy and sell signals are the green and red dots on the chart),
+when the last dot happened, the weekly picture as a confirmation, the MACD, a plain tip for a long-term buyer, and how past buy signals
 worked out on that stock (how often it was higher 20 days, 13 weeks or 35 hours later, and the typical move), next to the same
-numbers for **any day** on that stock. When green dots did no better than an ordinary day, the tip says so. Fewer than 8 past dots
+numbers for **any day** on that stock. When buy signals did no better than an ordinary day, the tip says so. Fewer than 8 past dots
 are flagged as too few to judge. A dot on a candle that hasn't closed yet (today, this week or this hour) is marked **forming**: it can
-still disappear before the close. Buy moments count only fresh green dots and turning-up waves. Filters: buy moments, oversold (wait), overbought. Clicking a stock opens its page with **Dig deeper**
-already open. **Hourly check** (optional): every hour, while the dashboard is open in a browser tab, it looks for new green dots on closed
+still disappear before the close. Buy moments count only fresh buy signals and turning-up waves. Filters: buy moments, oversold (wait), overbought. Clicking a stock opens its page with **Dig deeper**
+already open. **Hourly check** (optional): every hour, while the dashboard is open in a browser tab, it looks for new buy signals on closed
 candles on your stocks and watchlist (in Long-term mode daily dots only; in Swing mode daily and hourly) and shows a message (and a browser notification if you allow it). A guide explains how to use
 it for entries. Standard public indicators; not advice.
 
@@ -215,6 +262,20 @@ Company and fund logos come from Financial Modeling Prep and Parqet, fetched by
 the server once and cached in `dashboard/.logo-cache` (git-ignored). Indices,
 currencies and unknown tickers get a generated monogram. Logos are trademarks of
 their owners; the footer credits the sources.
+
+## Euro numbers (ECB, no key)
+
+Exchange rates since 1999 and the ECB deposit rate come from the ECB's public data service. Returns per unit of risk (Sharpe, Sortino)
+use what cash in euros earned over the same years instead of a fixed 3%, and the Sortino ratio measures the downside below that cash
+rate. Compare measures how a pick moves with your portfolio on weekly steps (US, European and Asian markets close at different hours,
+which makes daily numbers look calmer than they are).
+
+## Design
+
+`dashboard/DESIGN.md` describes the colours, type sizes, components and phone rules, so new pages look like the rest.
+On phones the bottom bar has five tabs (Home, Portfolio, Markets, Quality, More); More opens every other page. Table rows keep their
+column names, long Portfolio cards start folded (tap the title), and a section bar on the Portfolio page jumps to each card.
+**Colour-blind friendly colours** (footer button): blue for up, orange for down.
 
 ## Pages
 
