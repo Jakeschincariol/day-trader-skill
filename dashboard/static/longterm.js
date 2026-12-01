@@ -609,39 +609,92 @@
     return { parts: BUCKETS.map((b) => ({ id: b.id, name: b.name, amount: r.per[b.id] || 0, now: r.now[b.id], target: r.target[b.id], idea: IDEA_FOR[b.id] })), months: r.months };
   }
 
-  // ------------------------------------------------------------ stress test: what a fall like past ones would cost
-  const SCENARIOS = [
-    { id: "mild", name: "Mild correction", drop: { ai: 25, world: 10, health: 5, other: 12 }, why: "a normal correction, happens most years" },
-    { id: "2022", name: "Like 2022", drop: { ai: 45, world: 25, health: 10, other: 25 }, why: "chip stocks fell about 45% peak to bottom, world shares about 25%, health care about 10%" },
-    { id: "2000", name: "Like 2000–2002", drop: { ai: 80, world: 45, health: 25, other: 45 }, why: "the dot-com crash: chip stocks fell more than 80% and took 15 years to recover" },
-  ];
+  // ------------------------------------------------------------ real crashes replayed on today's holdings, bad months, share of risk
+  /** One server call for the stress test and the "ups and downs" card: today's holdings (in your currency) and their parts. */
+  let riskHistMemo = null;
+  async function riskHist(positions, acct, lt) {
+    const td = T();
+    const { members } = await partsOf(positions, lt);
+    const partOf = {};
+    Object.entries(members).forEach(([k, syms]) => syms.forEach((s) => { partOf[s] = k; }));
+    const ccy = (acct && acct.ccy) || td.settings().ccy || "EUR";
+    const rates = {};
+    const toAcct = async (p) => {
+      if (p.valueAcct) return p.valueAcct;
+      const c = (p.q && p.q.currency) || p.currency || ccy;
+      if (c === ccy) return p.mv || 0;
+      if (!(c in rates)) rates[c] = await td.api(`/api/fx?from=${encodeURIComponent(c)}&to=${encodeURIComponent(ccy)}`).then((x) => x.rate || null).catch(() => null);
+      return rates[c] ? (p.mv || 0) * rates[c] : (p.mv || 0);
+    };
+    const bySym = {};
+    for (const p of positions) bySym[p.symbol] = (bySym[p.symbol] || 0) + await toAcct(p);
+    const body = { positions: Object.entries(bySym).filter(([, v]) => v > 0).map(([symbol, value]) => ({ symbol, value: Math.round(value), part: partOf[symbol] || "other" })),
+      targets: targetsNow(), monthly: +td.settings().monthly || 0 };
+    const key = JSON.stringify(body);
+    if (riskHistMemo && riskHistMemo.key === key) return riskHistMemo.p;
+    const p = td.post("/api/riskhist", body).then((d) => { if (d.error) throw new Error(d.error); return Object.assign(d, { ccy }); });
+    riskHistMemo = { key, p };
+    p.catch(() => { if (riskHistMemo && riskHistMemo.key === key) riskHistMemo = null; });
+    return p;
+  }
+  const PART_NAME = { ai: "AI build-out", world: "World and broad funds", health: "Health care and biotech", other: "Everything else" };
+  const monthText = (ym) => { const [y, m] = ym.split("-"); return new Date(+y, +m - 1, 1).toLocaleDateString("en-GB", { month: "short", year: "numeric" }); };
+  const durText = (mo) => mo == null ? "–" : mo < 1 ? "under a month" : mo < 24 ? `${mo} month${mo === 1 ? "" : "s"}` : `${(mo / 12).toFixed(mo % 12 ? 1 : 0)} years`;
+
   async function stressTest(el, positions, acct, lt) {
     const td = T();
-    const { values } = await partsOf(positions, lt);
-    const total = Object.values(values).reduce((a, b) => a + b, 0);
-    if (!total) { el.innerHTML = `<p class="muted">No holdings to test.</p>`; return; }
-    const ccy = (acct && acct.ccy) || td.settings().ccy || "EUR";
-    const m0 = (x) => td.money(x, ccy).replace(/[.,]\d\d(?=\D*$)/, "");
-    let pick = td.store.get("stressPick", "2022");
+    el.innerHTML = `<p class="muted" role="status" style="font-size:13px">Replaying past crashes on what you own today… about 10 seconds the first time.</p>${td.skeleton ? td.skeleton(3) : ""}`;
+    const d = await riskHist(positions, acct, lt);
+    if (!d.scenarios || !d.scenarios.length) { el.innerHTML = `<p class="muted">No price history to replay.</p>`; return; }
+    const m0 = (x) => td.money(x, d.ccy).replace(/[.,]\d\d(?=\D*$)/, "");
+    const monthly = +td.settings().monthly || 0;
+    let pick = td.store.get("stressPickHist", "2022");
     const draw = () => {
-      const sc = SCENARIOS.find((x) => x.id === pick) || SCENARIOS[1];
-      const monthly = +td.settings().monthly || 0;
-      const t = targetsNow(), tsum = Object.values(t).reduce((a, b) => a + (+b || 0), 0) || 100;
-      const loss = BUCKETS.reduce((a, b) => a + values[b.id] * sc.drop[b.id] / 100, 0);
-      const lossT = BUCKETS.reduce((a, b) => a + total * ((+t[b.id] || 0) / tsum) * sc.drop[b.id] / 100, 0);
-      el.innerHTML = `<div class="seg" id="stPick" role="group" aria-label="Scenario">${SCENARIOS.map((x) => `<button type="button" data-s="${x.id}" class="${x.id === sc.id ? "on" : ""}">${td.esc(x.name)}</button>`).join("")}</div>
-        <p class="muted" style="font-size:13px;margin:8px 0 12px">${td.esc(sc.why)}. Rough sizes from past falls, applied to each part of your money.</p>
+      const sc = d.scenarios.find((x) => x.id === pick) || d.scenarios.find((x) => x.id === "2022") || d.scenarios[0];
+      const loss = -sc.loss;
+      const stand = sc.standIn.length ? `<p class="muted st-note"><i data-lucide="history"></i>${td.esc(sc.standIn.join(", "))} didn't exist yet (or had no prices): for those years ${Object.entries(d.standIns).filter(([k]) => Object.keys(sc.byPart).includes(k)).map(([k, v]) => `${PART_NAME[k].toLowerCase()} use ${td.esc(v.name)}`).join(", ")}.</p>` : "";
+      el.innerHTML = `<div class="seg" id="stPick" role="group" aria-label="Past crash">${d.scenarios.map((x) => `<button type="button" data-s="${x.id}" class="${x.id === sc.id ? "on" : ""}">${td.esc(x.name)}</button>`).join("")}</div>
+        <p class="muted" style="font-size:13px;margin:8px 0 12px">${td.esc(sc.name)} (${td.esc(sc.from)} to ${td.esc(sc.to)}): ${td.esc(sc.why)}. If it started today, with what you own now, in euros:</p>
         <div class="ret-grid st-tiles">
-          <div class="perf-tile"><div class="k">You would lose</div><div class="v num down">−${m0(loss)}</div><div class="b">${(100 * loss / total).toFixed(0)}% of ${m0(total)}</div></div>
-          <div class="perf-tile"><div class="k">That is</div><div class="v num">${monthly ? (loss / monthly).toFixed(0) : "–"} months</div><div class="b">of your ${monthly ? m0(monthly) : "monthly"} savings</div></div>
-          <div class="perf-tile"><div class="k">With your target mix</div><div class="v num ${lossT < loss ? "up" : ""}">−${m0(lossT)}</div><div class="b">${(100 * lossT / total).toFixed(0)}%: ${lossT < loss ? m0(loss - lossT) + " less" : "about the same"}</div></div>
+          <div class="perf-tile"><div class="k">At the bottom you'd be down</div><div class="v num down">−${m0(loss)}</div><div class="b">${Math.abs(sc.lossPct).toFixed(0)}% of ${m0(d.total)}</div></div>
+          <div class="perf-tile"><div class="k">Back to today's value</div><div class="v num">${sc.backMonths != null ? durText(sc.backMonths) : "not yet"}</div><div class="b">${sc.backMonths != null ? "without adding money" : `still below after ${sc.yearsSoFar} years`}</div></div>
+          ${monthly ? `<div class="perf-tile"><div class="k">Buying ${m0(monthly)} every month</div><div class="v num">${sc.backMonthsPlan != null ? durText(sc.backMonthsPlan) : "not yet"}</div><div class="b">until your money is worth what you put in</div></div>` : ""}
+          ${sc.targetLossPct != null ? `<div class="perf-tile"><div class="k">With your target mix</div><div class="v num">${Math.abs(sc.targetLossPct).toFixed(0)}% down</div><div class="b">${sc.targetLossPct > sc.lossPct + 1 ? m0(d.total * (sc.targetLossPct - sc.lossPct) / 100) + " less lost" : "about the same"}</div></div>` : ""}
         </div>
         <div class="table-wrap"><table class="st-tbl"><thead><tr><th>Part</th><th class="r">Now</th><th class="r">Fall</th><th class="r">Loss</th></tr></thead><tbody>
-          ${BUCKETS.filter((b) => values[b.id]).map((b) => `<tr><td>${td.esc(b.name)}</td><td class="r num">${m0(values[b.id])}</td><td class="r num">−${sc.drop[b.id]}%</td><td class="r num down">−${m0(values[b.id] * sc.drop[b.id] / 100)}</td></tr>`).join("")}</tbody></table></div>
-        <p class="muted" style="font-size:12px;margin:8px 0 0">Big falls are part of investing and the market has always recovered in the end, but a single theme can take many years (chip stocks after 2000 took about 15). The question is whether you could keep your monthly plan going through a fall this size. Not a forecast.</p>`;
-      $$("#stPick button", el).forEach((b) => b.addEventListener("click", () => { pick = b.dataset.s; td.store.set("stressPick", pick); draw(); }));
+          ${Object.entries(sc.byPart).sort((a, b) => b[1].value - a[1].value).map(([k, v]) => `<tr><td>${td.esc(PART_NAME[k] || k)}</td><td class="r num">${m0(v.value)}</td><td class="r num">${v.fallPct > 0 ? "+" : ""}${v.fallPct}%</td><td class="r num ${v.loss < 0 ? "down" : ""}">${v.loss < 0 ? "−" : "+"}${m0(Math.abs(v.loss))}</td></tr>`).join("")}</tbody></table></div>
+        ${stand}
+        <p class="muted" style="font-size:12px;margin:8px 0 0">Real daily prices with dividends, converted to euros at the ECB rate of each day. The bottom is the lowest point of your mix during the fall. The stocks you hold today are the ones that did well since, so a future fall could hit them harder. The question is whether you could keep your monthly plan going through it. Not a forecast.</p>`;
+      $$("#stPick button", el).forEach((b) => b.addEventListener("click", () => { pick = b.dataset.s; td.store.set("stressPickHist", pick); draw(); }));
+      if (window.lucide) window.lucide.createIcons();
     };
     draw();
+  }
+
+  async function swingsCard(el, positions, acct, lt) {
+    const td = T();
+    el.innerHTML = `<p class="muted" role="status" style="font-size:13px">Measuring how your holdings move together… about 10 seconds the first time.</p>${td.skeleton ? td.skeleton(3) : ""}`;
+    const d = await riskHist(positions, acct, lt);
+    const m0 = (x) => td.money(x, d.ccy).replace(/[.,]\d\d(?=\D*$)/, "");
+    const rk = d.risk, bm = d.badMonth;
+    const parts = Object.entries(rk.byPart).sort((a, b) => b[1].risk - a[1].risk);
+    const top = Object.entries(rk.bySymbol).sort((a, b) => b[1].risk - a[1].risk).slice(0, 6);
+    const bar = (money, risk) => `<div class="sw-bars" aria-hidden="true"><span class="sw-m" style="width:${Math.max(0, Math.min(100, money))}%"></span><span class="sw-r" style="width:${Math.max(0, Math.min(100, risk))}%"></span></div>`;
+    const big = parts[0];
+    el.innerHTML = `<div class="sw-head">
+        <div><div class="k">Your ${rk.holdings} holdings behave like</div><div class="v num">${rk.independentBets != null ? rk.independentBets.toFixed(1) : "–"} <small>separate bets</small></div></div>
+        <p class="muted">Holdings that rise and fall together count as one bet. ${big && big[1].risk > big[1].money + 5 ? `<b>${td.esc(PART_NAME[big[0]] || big[0])}</b> is ${big[1].money.toFixed(0)}% of your money but about <b>${big[1].risk.toFixed(0)}% of your ups and downs</b>.` : "Your ups and downs are spread about like your money."}</p></div>
+      <div class="sw-legend"><span><i class="sw-m"></i>share of money</span><span><i class="sw-r"></i>share of ups and downs</span></div>
+      <ul class="sw-list">${parts.map(([k, v]) => `<li><span>${td.esc(PART_NAME[k] || k)}</span>${bar(v.money, v.risk)}<b class="num">${v.money.toFixed(0)}% → ${v.risk.toFixed(0)}%</b></li>`).join("")}</ul>
+      <details class="sw-more"><summary>By holding</summary><ul class="sw-list">${top.map(([s, v]) => `<li><span><a href="#/stock/${encodeURIComponent(s)}">${td.esc(s)}</a></span>${bar(v.money, v.risk)}<b class="num">${v.money.toFixed(0)}% → ${v.risk.toFixed(0)}%</b></li>`).join("")}</ul></details>
+      <h3 class="sw-h3">A bad month</h3>
+      <div class="ret-grid st-tiles">
+        <div class="perf-tile"><div class="k">1 month in 20 you lose more than</div><div class="v num down">−${m0(Math.abs(bm.p5))}</div><div class="b">${Math.abs(bm.p5Pct).toFixed(0)}% of ${m0(d.total)}</div></div>
+        <div class="perf-tile"><div class="k">In those months, on average</div><div class="v num down">−${m0(Math.abs(bm.es))}</div><div class="b">${Math.abs(bm.esPct).toFixed(0)}%</div></div>
+        <div class="perf-tile"><div class="k">Worst month in ${Math.round(bm.months / 12)} years</div><div class="v num down">−${Math.abs(bm.worstPct).toFixed(0)}%</div><div class="b">${td.esc(monthText(bm.worstMonth))}</div></div>
+      </div>
+      <p class="muted" style="font-size:12px;margin:8px 0 0">Today's mix over the last ${Math.round(bm.months / 12)} years of month-end prices in euros (${bm.downMonths}% of months were down). Ups and downs: weekly moves over ${Math.round(rk.weeks / 52)} years${rk.volPct != null ? `, about ${rk.volPct.toFixed(0)}% a year` : ""}. Holdings with a shorter history use their part's stand-in index for the missing years. Past moves, not a forecast.</p>`;
+    if (window.lucide) window.lucide.createIcons();
   }
 
   async function rebalance(el, positions, acct, lt) {
@@ -727,5 +780,5 @@
     $("#pieMine", el).addEventListener("click", () => { $("#pieSyms", el).value = mine.join(", "); });
   }
 
-  window.LT = { connectionsCard, zoneLabel, themeShares, THEME_CAP, mode, profiles, profile, entry, entryCard, stockCard, backtestCard, openBuy, qualityPage, verdict, verdictCls, diversification, plan, dividends, rebalance, rebalPlan, bucketOf, pie, themeContext, themeFor, sizeFor, combined, verdictLabel, monthPlan, stressTest, zoneBadge, bandBadge, cache };
+  window.LT = { connectionsCard, zoneLabel, themeShares, THEME_CAP, mode, profiles, profile, entry, entryCard, stockCard, backtestCard, openBuy, qualityPage, verdict, verdictCls, diversification, plan, dividends, rebalance, rebalPlan, bucketOf, pie, themeContext, themeFor, sizeFor, combined, verdictLabel, monthPlan, stressTest, swingsCard, zoneBadge, bandBadge, cache };
 })();

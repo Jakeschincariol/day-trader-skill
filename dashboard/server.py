@@ -44,6 +44,8 @@ import email.utils
 from html import escape as html_escape
 import http.cookiejar
 import concurrent.futures
+import csv
+import io
 import json
 import math
 import os
@@ -2646,7 +2648,8 @@ def compare_risk(symbols, bench="SPY", base=None, portfolio=None, add_frac=0.1):
     rets = {s: [px[s][i] / px[s][i - 1] - 1 for i in range(1, len(days))] for s in px}
     years = (calendar.timegm(time.strptime(days[-1], "%Y-%m-%d")) - calendar.timegm(time.strptime(days[0], "%Y-%m-%d"))) / 31557600.0
     mb, sb = _stats(rets[bench])
-    out, rf = {}, 0.03  # 3% a year cash rate for Sharpe / Sortino
+    out = {}
+    rf = _rf_or(days[0], days[-1], base)  # what cash earned over the same years (ECB rate for euros, else 3%)
 
     def fx_series(ccy):
         unit, scale = (ccy, 1.0) if ccy not in ("GBp", "GBX") else ("GBP", 0.01)
@@ -2661,8 +2664,6 @@ def compare_risk(symbols, bench="SPY", base=None, portfolio=None, add_frac=0.1):
         m, sd = _stats(r_)
         cov = sum((a - m) * (b - mb) for a, b in zip(r_, rets[bench])) / (len(r_) - 1)
         cagr = (p[-1] / p[0]) ** (1 / years) - 1
-        down = [x for x in r_ if x < 0]
-        dsd = math.sqrt(sum(x * x for x in down) / len(r_)) * math.sqrt(252) if down else None
         vol = sd * math.sqrt(252)
         peak, peak_i, worst, worst_i, worst_peak = p[0], 0, 0.0, 0, 0
         for i, c in enumerate(p):
@@ -2697,7 +2698,8 @@ def compare_risk(symbols, bench="SPY", base=None, portfolio=None, add_frac=0.1):
         out[s] = {
             "cagr": r(100 * cagr, 1), "cagrBase": r(100 * cagr_base, 1) if cagr_base is not None else None,
             "vol": r(100 * vol, 1), "beta": r(cov / (sb * sb), 2),
-            "sharpe": r((cagr - rf) / vol, 2) if vol else None, "sortino": r((cagr - rf) / dsd, 2) if dsd else None,
+            "sharpe": r(((cagr_base if base == "EUR" and cagr_base is not None else cagr) - rf) / vol, 2) if vol else None,
+            "sortino": sortino(cagr_base if base == "EUR" and cagr_base is not None else cagr, r_, rf),
             "maxdd": r(100 * worst, 1), "ddDate": days[worst_i], "recoveryDays": (rec - worst_peak) if rec is not None else None,
             "recovered": rec is not None, "upCapture": r(cap(upm), 0), "downCapture": r(cap(dnm), 0),
             "worst12m": r(100 * min(roll), 1) if roll else None, "best12m": r(100 * max(roll), 1) if roll else None,
@@ -2761,22 +2763,24 @@ def compare_risk(symbols, bench="SPY", base=None, portfolio=None, add_frac=0.1):
            "blend": [r(100 * x, 2) for x in lv[::step]],
            "blendStats": {"cagr": r(100 * bcagr, 1), "maxdd": r(100 * bworst, 1), "vol": r(100 * bvol, 1),
                           "sharpe": r((bcagr - rf) / bvol, 2) if bvol else None},
-           "equalRisk": {s: round(100 * inv[s] / tot) for s in inv} if tot else None, "pairBlend": pair_blend}
+           "equalRisk": {s: round(100 * inv[s] / tot) for s in inv} if tot else None, "pairBlend": pair_blend,
+           "cashRate": r(100 * rf, 2)}
     # fit with the current portfolio: correlation and volatility before / after adding each pick
     pfs = [k for k in pf if loaded.get(k) and loaded[k][0]]
     if pfs:
         wsum = sum(pf[k] for k in pfs)
-        pdays = [d for d in days if all(d in loaded[k][0] for k in pfs)]
-        if len(pdays) > 120:
+        # weekly steps: daily returns across US, European and Asian closing hours make swings look smaller than they are
+        pdays = [d for d in days if all(d in loaded[k][0] for k in pfs)][::-5][::-1]
+        if len(pdays) > 30:
             pr = []
             for i in range(1, len(pdays)):
                 pr.append(sum(pf[k] / wsum * (loaded[k][0][pdays[i]] / loaded[k][0][pdays[i - 1]] - 1) for k in pfs))
-            vol_now = _stats(pr)[1] * math.sqrt(252)
+            vol_now = _stats(pr)[1] * math.sqrt(52)
             fit = {}
             for s in syms:
                 sr = [loaded[s][0][pdays[i]] / loaded[s][0][pdays[i - 1]] - 1 for i in range(1, len(pdays))]
                 after = [(1 - add_frac) * a + add_frac * b for a, b in zip(pr, sr)]
-                fit[s] = {"corr": r(_corr(pr, sr), 2), "volAfter": r(100 * _stats(after)[1] * math.sqrt(252), 1)}
+                fit[s] = {"corr": r(_corr(pr, sr), 2), "volAfter": r(100 * _stats(after)[1] * math.sqrt(52), 1)}
             res["portfolio"] = {"volNow": r(100 * vol_now, 1), "addPct": round(100 * add_frac), "fit": fit, "holdings": len(pfs)}
     return res
 
@@ -3024,6 +3028,329 @@ def holdings_correlation(symbols, weeks=104):
     pairs.sort(key=lambda p: -p["corr"])
     return {"symbols": syms, "matrix": m, "avg": round(sum(vals) / len(vals), 2) if vals else None,
             "pairs": pairs[:5], "low": sorted(pairs, key=lambda p: p["corr"])[:3], "weeks": len(common) - 1 if common else None}
+
+
+# ---------------------------------------------------------------- euro data from the ECB (no key) and risk from real history
+
+ECB_API = "https://data-api.ecb.europa.eu/service/data/"
+# currencies with an ECB reference rate since 1999 (the ECB doesn't publish TWD: Yahoo fills the gaps)
+ECB_CCY = {"USD", "GBP", "JPY", "KRW", "CHF", "DKK", "SEK", "NOK", "HKD", "CAD", "AUD", "CNY", "SGD", "PLN", "CZK",
+           "HUF", "INR", "ILS", "NZD", "ZAR", "MXN", "BRL"}
+HIST_START = 946684800  # 2000-01-01: daily prices from here cover the dot-com crash
+
+
+def parse_ecb_csv(text):
+    """ECB data API CSV -> {YYYY-MM-DD: value}."""
+    rows = csv.reader(io.StringIO(text))
+    head = next(rows, None)
+    if not head or "TIME_PERIOD" not in head or "OBS_VALUE" not in head:
+        raise ValueError("unexpected answer from the ECB")
+    ti, vi = head.index("TIME_PERIOD"), head.index("OBS_VALUE")
+    out = {}
+    for row in rows:
+        try:
+            out[row[ti]] = float(row[vi])
+        except (ValueError, IndexError):
+            continue
+    if not out:
+        raise ValueError("no ECB data")
+    return out
+
+
+def _ecb_series(key, ttl=12 * 3600):
+    def load():
+        req = urllib.request.Request(ECB_API + key + "?format=csvdata&detail=dataonly", headers={"User-Agent": UA, "Accept": "text/csv"})
+        with urllib.request.urlopen(req, timeout=40) as f:
+            return parse_ecb_csv(f.read().decode("utf-8", "replace"))
+    return cached(("ecb", key), ttl, load)
+
+
+def long_history(sym):
+    """({YYYY-MM-DD: dividend-adjusted close} from 2000 on, trading currency)."""
+    end = (int(time.time()) // 86400 + 1) * 86400  # rounded, so the cache key repeats for a day
+    res = _chart(sym, "period1=%d&period2=%d&interval=1d" % (HIST_START, end), 6 * 3600)
+    return {_day(t): c for t, c in _adj(res)}, (res.get("meta") or {}).get("currency")
+
+
+def eur_fx(ccy):
+    """{YYYY-MM-DD: euros for one unit of ccy} since 1999 (ECB reference rates), or None for euros.
+    Pence (GBp) are handled. Currencies the ECB doesn't publish come from Yahoo."""
+    unit, scale = (ccy or "USD"), 1.0
+    if unit in ("GBp", "GBX"):
+        unit, scale = "GBP", 0.01
+    unit = unit.upper()
+    if unit == "EUR":
+        return None
+
+    def load():
+        if unit in ECB_CCY:
+            try:
+                s = _ecb_series("EXR/D.%s.EUR.SP00.A" % unit)  # units of the currency for one euro
+                return {d: 1.0 / v for d, v in s.items() if v}
+            except Exception:
+                pass
+        d, _ = long_history("%sEUR=X" % unit)
+        return d
+    base = cached(("eurfx", unit), 12 * 3600, load)
+    return {d: v * scale for d, v in base.items()} if scale != 1.0 else base
+
+
+def euro_cash_rate(start=None, end=None):
+    """The ECB deposit rate (% a year), averaged day by day between two dates (default: today's rate).
+    It is what cash in euros earned, the fair yardstick for return-per-risk numbers. None if the ECB can't be reached."""
+    try:
+        s = _ecb_series("FM/D.U2.EUR.4F.KR.DFR.LEV", 24 * 3600)
+    except Exception:
+        return None
+    days = sorted(s)
+    if not days:
+        return None
+    if not start:
+        return s[days[-1]]
+    end = end or time.strftime("%Y-%m-%d", time.gmtime())
+    t0, t1 = _ts_day(start), _ts_day(end)
+    if t1 <= t0:
+        return s[max((d for d in days if d <= start), default=days[0])]
+    total, cur = 0.0, s[max((d for d in days if d <= start), default=days[0])]
+    t = t0
+    for d in days:
+        td = _ts_day(d)
+        if td <= t0:
+            continue
+        if td >= t1:
+            break
+        total += cur * (td - t)
+        cur, t = s[d], td
+    total += cur * (t1 - t)
+    return total / (t1 - t0)
+
+
+def _ts_day(d):
+    return calendar.timegm(time.strptime(d, "%Y-%m-%d"))
+
+
+def _rf_or(start, end, base, fallback=0.03):
+    """Cash return a year for Sharpe/Sortino: the ECB rate for euro investors, else the fallback."""
+    if base == "EUR":
+        v = euro_cash_rate(start, end)
+        if v is not None:
+            return v / 100.0
+    return fallback
+
+
+def sortino(cagr, daily_rets, rf):
+    """(yearly growth - cash) / downside swings measured below the same cash target (not below zero)."""
+    if not daily_rets:
+        return None
+    t = (1 + rf) ** (1 / 252.0) - 1
+    dd = math.sqrt(sum(min(0.0, x - t) ** 2 for x in daily_rets) / len(daily_rets)) * math.sqrt(252)
+    return round((cagr - rf) / dd, 2) if dd else None
+
+
+# parts of the portfolio (as on the Portfolio page) and the index that stands in for a holding before it existed
+STAND_IN = {"ai": "^SOX", "world": "^GSPC", "health": "XLV", "other": "^GSPC"}
+STAND_IN_NAME = {"^SOX": "the chip index (SOX)", "^GSPC": "the S&P 500", "XLV": "the US health care fund XLV"}
+HIST_CRASHES = [
+    ("2000", "Dot-com crash", "2000-03-24", "2002-10-09", "tech and chip stocks fell for two and a half years"),
+    ("2008", "Financial crisis", "2007-10-09", "2009-03-09", "banks failed and almost everything fell"),
+    ("2020", "Covid crash", "2020-02-19", "2020-03-23", "the fastest fall ever, and a fast recovery"),
+    ("2022", "2022 bear market", "2022-01-03", "2022-10-12", "rates rose fast and growth and chip stocks fell"),
+    ("2025", "2025 tariff drop", "2025-02-19", "2025-04-08", "a short, sharp fall on trade tariffs"),
+]
+
+
+def _eur_series(sym):
+    """{day: price in euros} for the whole history from 2000 (None when there is no data)."""
+    try:
+        px, ccy = long_history(sym)
+    except Exception:
+        return None
+    if not px:
+        return None
+    fx = eur_fx(ccy) if ccy else None
+    if ccy and ccy.upper() != "EUR" and not fx:
+        return None
+    if not fx:
+        return px
+    out, last = {}, None
+    fdays = sorted(fx)
+    j = 0
+    for d in sorted(px):
+        while j < len(fdays) and fdays[j] <= d:
+            last = fx[fdays[j]]
+            j += 1
+        if last:
+            out[d] = px[d] * last
+    return out
+
+
+def _filled(series, days):
+    """Values on each of `days`, carrying the last known value forward (None before the first one)."""
+    out, last, ks, j = [], None, sorted(series), 0
+    for d in days:
+        while j < len(ks) and ks[j] <= d:
+            last = series[ks[j]]
+            j += 1
+        out.append(last)
+    return out
+
+
+def _covers(series, day, slack=7):
+    """True when the series has a price within `slack` days after `day` and nothing is missing before it."""
+    if not series:
+        return False
+    first = min(series)
+    return first <= time.strftime("%Y-%m-%d", time.gmtime(_ts_day(day) + slack * 86400))
+
+
+def risk_from_history(positions, targets=None, monthly=0.0):
+    """What real past crashes, bad months and the way holdings move together mean for today's holdings, in euros.
+    positions: [{symbol, value (euros), part: ai|world|health|other}]. Holdings without history that far back use
+    their part's stand-in index (STAND_IN) for the missing years: a stand-in, not the holding itself."""
+    pos = [p for p in positions if p.get("symbol") and (p.get("value") or 0) > 0]
+    if not pos:
+        raise ValueError("no holdings")
+    total = sum(p["value"] for p in pos)
+    syms = list(dict.fromkeys(p["symbol"] for p in pos))
+    need = list(dict.fromkeys(syms + list(STAND_IN.values())))
+    series = dict(POOL.map(lambda s: (s, _eur_series(s)), need))
+    for s in STAND_IN.values():
+        if not series.get(s):
+            raise ValueError("no history for the stand-in index %s" % s)
+    part_of = {p["symbol"]: (p.get("part") if p.get("part") in STAND_IN else "other") for p in pos}
+    val = {}
+    for p in pos:
+        val[p["symbol"]] = val.get(p["symbol"], 0.0) + p["value"]
+    w = {s: val[s] / total for s in syms}
+    all_days = sorted(series["^GSPC"])
+    today = all_days[-1]
+
+    # -- 1. crashes replayed on today's holdings (euros, dividends in)
+    scen = []
+    for sid, name, a, b, why in HIST_CRASHES:
+        days = [d for d in all_days if d >= a]
+        if len(days) < 5 or a < min(all_days):
+            continue
+        b_idx = max(i for i, d in enumerate(days) if d <= b)
+        look = min(len(days) - 1, b_idx + 63)  # the portfolio's own bottom can come a few weeks after the market's
+        idx, used = {}, []
+        for s in syms:
+            own = series.get(s)
+            src = own if own and _covers(own, a) else series[STAND_IN[part_of[s]]]
+            if src is not own:
+                used.append(s)
+            v = _filled(src, days)
+            v0 = next((x for x in v if x), None)
+            idx[s] = [(x / v0 if x and v0 else 1.0) for x in v]
+        path = [sum(val[s] * idx[s][i] for s in syms) for i in range(len(days))]
+        ti = min(range(look + 1), key=lambda i: path[i])
+        back = next((i for i in range(ti, len(days)) if path[i] >= total), None)
+        # the same with your monthly amount added on the first trading day of each month, split like today
+        units = {s: val[s] for s in syms}  # euros of today's money, in index units (index starts at 1)
+        invested, back_plan, last_m = total, None, days[0][:7]
+        for i in range(1, len(days)):
+            if monthly and days[i][:7] != last_m:
+                last_m = days[i][:7]
+                for s in syms:
+                    units[s] += monthly * w[s] / idx[s][i]
+                invested += monthly
+            if i > ti and back_plan is None and sum(units[s] * idx[s][i] for s in syms) >= invested:
+                back_plan = i
+                break
+        by_part = {}
+        for s in syms:
+            bp = by_part.setdefault(part_of[s], {"value": 0.0, "loss": 0.0})
+            bp["value"] += val[s]
+            bp["loss"] += val[s] * (idx[s][ti] - 1)
+        for k, bp in by_part.items():
+            bp["fallPct"] = r(100 * bp["loss"] / bp["value"], 1) if bp["value"] else None
+            bp["value"], bp["loss"] = r(bp["value"], 0), r(bp["loss"], 0)
+        # your target mix: each part moves like your holdings in it (or its stand-in when you hold none)
+        tgt = None
+        if targets:
+            tsum = sum(max(0.0, float(v or 0)) for v in targets.values()) or 100.0
+            part_idx = {}
+            for k in STAND_IN:
+                mem = [s for s in syms if part_of[s] == k]
+                if mem:
+                    pv = sum(val[s] for s in mem)
+                    part_idx[k] = [sum(val[s] * idx[s][i] for s in mem) / pv for i in range(len(days))]
+                else:
+                    v = _filled(series[STAND_IN[k]], days)
+                    v0 = next((x for x in v if x), None)
+                    part_idx[k] = [(x / v0 if x and v0 else 1.0) for x in v]
+            tpath = [sum(total * max(0.0, float(targets.get(k) or 0)) / tsum * part_idx[k][i] for k in STAND_IN) for i in range(look + 1)]
+            tgt = r(100 * (min(tpath) / total - 1), 1)
+        mo = lambda i: round((_ts_day(days[i]) - _ts_day(days[0])) / (30.44 * 86400)) if i is not None else None
+        scen.append({"id": sid, "name": name, "why": why, "from": a, "to": b, "bottom": days[ti],
+                     "lossPct": r(100 * (path[ti] / total - 1), 1), "loss": r(path[ti] - total, 0),
+                     "backMonths": mo(back), "backMonthsPlan": mo(back_plan) if monthly else None,
+                     "yearsSoFar": None if back is not None else round((_ts_day(today) - _ts_day(a)) / 31557600.0, 1),
+                     "byPart": by_part, "targetLossPct": tgt, "standIn": used})
+
+    # -- 2. a bad month: today's mix over the last 10 years of month-end prices (euros)
+    ends, seen = [], set()
+    for d in reversed(all_days):
+        if d[:7] not in seen:
+            seen.add(d[:7])
+            ends.append(d)
+    ends = sorted(ends)[-121:-1] + [today]  # 120 full months, the last one ending today
+    mrets = []
+    for i in range(1, len(ends)):
+        a, b = ends[i - 1], ends[i]
+        tot = 0.0
+        for s in syms:
+            own = series.get(s)
+            src = own if own and min(own) <= a else series[STAND_IN[part_of[s]]]
+            pa, pb = _filled(src, [a, b])
+            tot += w[s] * (pb / pa - 1 if pa and pb else 0.0)
+        mrets.append((b[:7], tot))
+    srt = sorted(x for _, x in mrets)
+    k = max(1, int(math.ceil(0.05 * len(srt))))
+    p5 = srt[k - 1]
+    es = sum(srt[:k]) / k
+    worst = min(mrets, key=lambda x: x[1])
+    bad = {"months": len(mrets), "p5Pct": r(100 * p5, 1), "p5": r(total * p5, 0), "esPct": r(100 * es, 1), "es": r(total * es, 0),
+           "worstPct": r(100 * worst[1], 1), "worst": r(total * worst[1], 0), "worstMonth": worst[0],
+           "downMonths": round(100.0 * sum(1 for x in srt if x < 0) / len(srt))}
+
+    # -- 3. share of risk: how much of the portfolio's weekly swings (2 years, euros) each holding causes
+    wk = all_days[::-5][::-1][-105:]
+    wr = {}
+    for s in syms:
+        own = series.get(s)
+        st = _filled(series[STAND_IN[part_of[s]]], wk)
+        ow = _filled(own, wk) if own else [None] * len(wk)
+        first = min(own) if own else "9999"
+        rr = []
+        for i in range(1, len(wk)):
+            if ow[i - 1] and ow[i] and first <= wk[i - 1]:
+                rr.append(ow[i] / ow[i - 1] - 1)
+            else:
+                rr.append(st[i] / st[i - 1] - 1 if st[i - 1] and st[i] else 0.0)
+        wr[s] = rr
+    n = len(wk) - 1
+    mean = {s: sum(wr[s]) / n for s in syms}
+    cov = {(a, b): sum((wr[a][i] - mean[a]) * (wr[b][i] - mean[b]) for i in range(n)) / (n - 1) for a in syms for b in syms}
+    sw = {a: sum(cov[(a, b)] * w[b] for b in syms) for a in syms}
+    var = sum(w[a] * sw[a] for a in syms)
+    share = {a: (w[a] * sw[a] / var if var else 0.0) for a in syms}
+    eff_w = 1 / sum(x * x for x in w.values())
+    # how many independent bets the holdings add up to: (weighted swings of the parts / swings of the whole)^2.
+    # Holdings that always move together count as one bet; unrelated ones count fully.
+    dr = sum(w[a] * math.sqrt(max(cov[(a, a)], 0.0)) for a in syms) / math.sqrt(var) if var > 0 else None
+    eff_r = dr * dr if dr else None
+    by_part_r = {}
+    for s in syms:
+        bp = by_part_r.setdefault(part_of[s], {"money": 0.0, "risk": 0.0})
+        bp["money"] += 100 * w[s]
+        bp["risk"] += 100 * share[s]
+    risk = {"weeks": n, "volPct": r(100 * math.sqrt(var * 52), 1) if var > 0 else None,
+            "bySymbol": {s: {"money": r(100 * w[s], 1), "risk": r(100 * share[s], 1)} for s in syms},
+            "byPart": {k: {"money": r(v["money"], 1), "risk": r(v["risk"], 1)} for k, v in by_part_r.items()},
+            "effectiveByMoney": r(eff_w, 1), "independentBets": r(eff_r, 1) if eff_r else None, "holdings": len(syms)}
+    return {"total": r(total, 0), "asOf": today, "scenarios": scen, "badMonth": bad, "risk": risk,
+            "standIns": {k: {"symbol": v, "name": STAND_IN_NAME.get(v, v)} for k, v in STAND_IN.items()}}
 
 
 # ---------------------------------------------------------------- Revolut: import the statement file (no API exists)
@@ -3577,14 +3904,13 @@ def _quick_stats(sym, years=5):
         rets = [c[k] / c[k - 1] - 1 for k in range(1, len(c)) if c[k - 1]]
         yrs = len(rets) / 252.0
         cagr = (c[-1] / c[0]) ** (1 / yrs) - 1
-        down = [x for x in rets if x < 0]
-        dd = math.sqrt(sum(x * x for x in down) / len(rets)) * math.sqrt(252) if down else None
+        rf = _rf_or(days[0], days[-1], "EUR")
         peak, worst = c[0], 0.0
         for x in c:
             peak = max(peak, x)
             worst = min(worst, x / peak - 1)
         return {"cagr": round(100 * cagr, 1), "maxdd": round(100 * worst, 1),
-                "sortino": round((cagr - 0.03) / dd, 2) if dd else None, "years": round(yrs, 1)}
+                "sortino": sortino(cagr, rets, rf), "years": round(yrs, 1)}
     return cached(("qstats", sym, years), 6 * 3600, load)
 
 
@@ -5296,6 +5622,26 @@ class Handler(BaseHTTPRequestHandler):
             out.setdefault("base", base)
             out["warnings"] = notes + out["warnings"]
             return self.send_json(out)
+        if path == "/api/riskhist":
+            pos = []
+            for p in (body.get("positions") or [])[:60]:
+                sym = str(p.get("symbol") or "").strip().upper()
+                try:
+                    v = float(p.get("value") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if re.match(r"^[A-Z0-9.\-^=]{1,15}$", sym) and v > 0:
+                    pos.append({"symbol": sym, "value": v, "part": str(p.get("part") or "other")[:10]})
+            tg = {k: float(v) for k, v in (body.get("targets") or {}).items() if k in STAND_IN and isinstance(v, (int, float))}
+            try:
+                monthly = max(0.0, min(1e6, float(body.get("monthly") or 0)))
+            except (TypeError, ValueError):
+                monthly = 0.0
+            key = ("riskhist", tuple(sorted((p["symbol"], round(p["value"]), p["part"]) for p in pos)), tuple(sorted(tg.items())), round(monthly))
+            try:
+                return self.send_json(cached(key, 3600, lambda: risk_from_history(pos, tg or None, monthly)))
+            except Exception as e:
+                return self.send_json({"error": str(e)}, 502)
         if path == "/api/t212/disconnect":
             T212.update(key=None, secret=None)
             if os.path.exists(CRED_FILE):

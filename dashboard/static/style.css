@@ -1010,3 +1010,30 @@ details.fold-inline > summary { cursor: pointer; font-size: 14px; padding: 2px 0
 .more-shade { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 39; }
 .more-shade[hidden] { display: none; }
 .lr-name b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- stress test from real history, and where the ups and downs come from */
+.st-note { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; margin: 10px 0 0; }
+.st-note svg.lucide { width: 16px; height: 16px; flex: 0 0 auto; margin-top: 1px; }
+.sw-head { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.sw-head .k { font-size: 13px; color: var(--text-secondary); }
+.sw-head .v { font-size: 32px; font-weight: 700; line-height: 1.1; }
+.sw-head .v small { font-family: var(--font); font-size: 15px; font-weight: 500; color: var(--text-secondary); }
+.sw-head p { flex: 1 1 260px; margin: 0; font-size: 14px; }
+.sw-legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--text-secondary); margin: 4px 0 8px; }
+.sw-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw-legend i { width: 14px; height: 8px; border-radius: 2px; display: inline-block; }
+.sw-list { list-style: none; margin: 0; padding: 0; }
+.sw-list li { display: grid; grid-template-columns: minmax(120px, 1.2fr) 2fr auto; gap: 12px; align-items: center; padding: 7px 0; border-top: 1px solid var(--border); font-size: 14px; }
+.sw-list li > b { font-size: 13px; color: var(--text-secondary); white-space: nowrap; }
+.sw-bars { display: grid; gap: 3px; }
+.sw-bars span { height: 7px; border-radius: 4px; display: block; min-width: 2px; }
+.sw-m { background: var(--text-muted); }
+.sw-r { background: var(--warning); }
+.sw-more { margin-top: 6px; }
+.sw-more > summary { cursor: pointer; font-size: 13px; color: var(--accent); padding: 6px 0; }
+.sw-h3 { font-size: 15px; margin: 18px 0 8px; }
+@media (max-width: 760px) {
+  .sw-list li { grid-template-columns: 1fr auto; }
+  .sw-list li .sw-bars { grid-column: 1 / -1; order: 3; }
+  .sw-head .v { font-size: 26px; }
+}

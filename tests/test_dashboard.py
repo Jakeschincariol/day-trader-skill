@@ -1,7 +1,9 @@
 """Offline tests for the web dashboard (dashboard/server.py)."""
 
+import calendar
 import http.client
 import json
+import math
 import os
 import tempfile
 import threading
@@ -1571,3 +1573,99 @@ class MarketMoodWords(unittest.TestCase):
         self.assertEqual((r["level"], r["word"]), ("green", "going up"))
         self.assertTrue(all(n["ok"] for n in r["notes"]))
         self.assertIn("investors are calm", r["notes"][-1]["text"])
+
+
+class EuroRiskFromHistory(unittest.TestCase):
+    """ECB data parsing, the euro cash rate, Sortino below cash, and crashes replayed on today's holdings."""
+
+    def test_parse_ecb_csv(self):
+        text = "KEY,FREQ,TIME_PERIOD,OBS_VALUE\nEXR.D.USD.EUR.SP00.A,D,2026-11-20,1.099\nEXR.D.USD.EUR.SP00.A,D,2026-11-23,1.0939\nX,D,2026-11-24,\n"
+        self.assertEqual(srv.parse_ecb_csv(text), {"2026-11-20": 1.099, "2026-11-23": 1.0939})
+        with self.assertRaises(ValueError):
+            srv.parse_ecb_csv("<html>error</html>")
+
+    def test_cash_rate_is_a_day_weighted_average(self):
+        old = srv._ecb_series
+        srv._ecb_series = lambda key, ttl=0: {"2019-01-01": 0.0, "2020-07-01": 2.0}
+        try:
+            self.assertEqual(srv.euro_cash_rate(), 2.0)
+            v = srv.euro_cash_rate("2020-01-01", "2021-01-01")  # half a year at 0%, half at 2%
+            self.assertAlmostEqual(v, 2.0 * 184 / 366, places=3)
+            self.assertAlmostEqual(srv._rf_or("2020-01-01", "2021-01-01", "EUR"), v / 100, places=6)
+            self.assertEqual(srv._rf_or("2020-01-01", "2021-01-01", "USD"), 0.03)
+        finally:
+            srv._ecb_series = old
+
+    def test_sortino_counts_returns_below_cash_as_downside(self):
+        tiny = [0.00001] * 252  # always up, but less than cash: still a shortfall against the cash target
+        self.assertIsNotNone(srv.sortino(0.0025, tiny, 0.03))
+        self.assertLess(srv.sortino(0.0025, tiny, 0.03), 0)
+        self.assertIsNone(srv.sortino(0.10, [], 0.03))
+
+    @staticmethod
+    def _days():
+        out, t = [], calendar.timegm((2000, 1, 3, 0, 0, 0))
+        end = calendar.timegm((2026, 11, 27, 0, 0, 0))
+        while t <= end:
+            if time.gmtime(t).tm_wday < 5:
+                out.append(time.strftime("%Y-%m-%d", time.gmtime(t)))
+            t += 86400
+        return out
+
+    def _run(self, positions, shapes, targets=None, monthly=0.0):
+        days = self._days()
+        data = {s: {d: f(i, d) for i, d in enumerate(days)} for s, f in shapes.items()}
+        old = srv._eur_series
+        srv._eur_series = lambda s: data.get(s)
+        try:
+            return srv.risk_from_history(positions, targets, monthly)
+        finally:
+            srv._eur_series = old
+
+    def test_crash_replay_stand_ins_and_recovery(self):
+        def crash(depth):
+            a, b, c = "2022-01-03", "2022-10-12", "2023-10-12"
+            def f(i, d):
+                if a <= d <= b:
+                    return 100 * (1 - depth * (srv._ts_day(d) - srv._ts_day(a)) / (srv._ts_day(b) - srv._ts_day(a)))
+                if b < d <= c:
+                    return 100 * (1 - depth * (1 - (srv._ts_day(d) - srv._ts_day(b)) / (srv._ts_day(c) - srv._ts_day(b))))
+                return 100.0 + 2 * math.sin(i / 3.0)  # small wiggles so weekly moves aren't all zero
+            return f
+        sox, spx, flat = crash(0.5), crash(0.2), (lambda i, d: 100.0 + 2 * math.sin(i / 3.0))
+        days = self._days()
+        data = {s: {d: f(i, d) for i, d in enumerate(days)} for s, f in {"^SOX": sox, "^GSPC": spx, "XLV": flat, "AAA": sox}.items()}
+        data["YNG"] = {d: crash(0.3)(i, d) for i, d in enumerate(days) if d >= "2019-01-02"}  # a fund that only exists since 2019
+        old = srv._eur_series
+        srv._eur_series = lambda s: data.get(s)
+        try:
+            out = srv.risk_from_history([{"symbol": "AAA", "value": 8000, "part": "ai"}, {"symbol": "YNG", "value": 2000, "part": "world"}],
+                                        {"ai": 35, "world": 40, "health": 20, "other": 5}, 1000)
+        finally:
+            srv._eur_series = old
+        sc = {x["id"]: x for x in out["scenarios"]}
+        s22 = sc["2022"]
+        # 80% falls 50% with the chip index, 20% (its own history) falls 30%: -46% at the bottom
+        self.assertAlmostEqual(s22["lossPct"], -46.0, delta=0.6)
+        self.assertEqual(s22["standIn"], [])
+        self.assertTrue(18 <= s22["backMonths"] <= 23, s22["backMonths"])
+        self.assertLessEqual(s22["backMonthsPlan"], s22["backMonths"])
+        self.assertGreater(s22["targetLossPct"], s22["lossPct"])  # less in AI, smaller fall
+        self.assertEqual(sc["2008"]["standIn"], ["YNG"])  # didn't exist in 2008: the world stand-in was used
+        self.assertAlmostEqual(sum(v["risk"] for v in out["risk"]["bySymbol"].values()), 100, delta=0.5)
+        self.assertEqual(out["badMonth"]["months"], 120)
+        self.assertLessEqual(out["badMonth"]["esPct"], out["badMonth"]["p5Pct"])
+
+    def test_holdings_that_move_together_are_one_bet(self):
+        wig = lambda k: (lambda i, d: 100.0 + 5 * math.sin(i / (3.0 + k)))
+        same = {"^SOX": wig(0), "^GSPC": wig(0.7), "XLV": wig(1.9), "AAA": wig(0), "BBB": wig(0)}
+        out = self._run([{"symbol": "AAA", "value": 5000, "part": "ai"}, {"symbol": "BBB", "value": 5000, "part": "ai"}], same)
+        self.assertAlmostEqual(out["risk"]["independentBets"], 1.0, delta=0.05)
+        self.assertAlmostEqual(out["risk"]["effectiveByMoney"], 2.0, delta=0.01)
+        diff = {"^SOX": wig(0), "^GSPC": wig(0.7), "XLV": wig(1.9), "AAA": wig(0), "BBB": lambda i, d: 100.0 + 5 * math.cos(i / 7.3)}
+        out2 = self._run([{"symbol": "AAA", "value": 5000, "part": "ai"}, {"symbol": "BBB", "value": 5000, "part": "ai"}], diff)
+        self.assertGreater(out2["risk"]["independentBets"], 1.3)
+
+    def test_no_holdings(self):
+        with self.assertRaises(ValueError):
+            srv.risk_from_history([], None, 0)
