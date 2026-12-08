@@ -19,13 +19,16 @@ Setups (v2 plans longs only):
   --min-volume-x X  the trigger bar also needs at least X times the average
          volume of the opening-range bars (the 9:30 bar carries the opening
          auction, so 1.0 is already a high bar).
+  --max-chase PCT  a trigger bar that closes more than PCT% above the level is
+         "extended": reported, not an entry (exit 1, no entry.json from watch).
+  A level setup that opens above its level is flagged "gapped over".
 
 A trigger's time is the trigger bar's CLOSE time (the 10:10 bar closes at
 10:15 AM) and its price is that close, to the cent. Only bars on the interval
 grid count (Yahoo's live tick, e.g. 10:49:45, is dropped) and a bar counts only
 once it has closed: now >= its start + the interval.
 
-Statuses: triggered; waiting (not open yet, range still forming, or no close
+Statuses: triggered; extended (--max-chase); waiting (not open yet, range still forming, or no close
 above the level yet); expired (no trigger by no_entries_after, default 15:30;
 on a 1:00 p.m. early close the cutoff moves up three hours with the close);
 no-data (the market is closed today or Yahoo sent no bars).
@@ -406,7 +409,7 @@ def early_cutoff(day, t, close_dt):
 
 
 def evaluate(chart, now_utc, setup="orb", or_minutes=15, interval="5m", level=None,
-             min_volume_x=None, cfg=None):
+             min_volume_x=None, cfg=None, max_chase=None):
     """Pure function: the setup's status at now_utc from one session's bars."""
     cfg = cfg or dict(DEFAULTS)
     if interval not in INTERVALS:
@@ -424,7 +427,7 @@ def evaluate(chart, now_utc, setup="orb", or_minutes=15, interval="5m", level=No
     res = {"symbol": chart["symbol"], "setup": setup, "side": "buy", "date": day.isoformat(),
            "interval": interval, "or_minutes": or_minutes, "now": local.strftime("%Y-%m-%d %H:%M:%S"), "status": "waiting",
            "phase": "", "reason": "", "opening_range": None, "level": None, "trigger": None,
-           "last": None, "forming": None, "min_volume_x": min_volume_x,
+           "last": None, "forming": None, "min_volume_x": min_volume_x, "max_chase": max_chase,
            "prev_close": chart.get("prev_close"), "calendar_known": day.year in CALENDAR_YEARS, "_bars": []}
     dt = chart.get("data_time")
     res["data_time"] = to_eastern(utc_of(dt)).strftime("%Y-%m-%d %H:%M:%S") if dt else None
@@ -497,6 +500,9 @@ def evaluate(chart, now_utc, setup="orb", or_minutes=15, interval="5m", level=No
     else:
         lvl = float(level)
     res["level"] = r2(lvl)
+    first = bars[0] if bars and bars[0]["slot"] == 0 else None
+    if setup == "level" and first and first["o"] > lvl:
+        res["gapped_over"] = r2(first["o"])   # opened above: no breakout from below
 
     first_slot = n_or if setup == "orb" else 0
     trig, thin = None, []
@@ -523,6 +529,9 @@ def evaluate(chart, now_utc, setup="orb", or_minutes=15, interval="5m", level=No
                           "bar_index": trig["slot"], "price": r2(trig["c"]), "close": trig["c"],
                           "volume": trig["v"], "volume_x": r2(vx), "pct_over": r2(100.0 * (trig["c"] / lvl - 1))}
         res["minutes_since"] = int((local - trig["end"]).total_seconds() // 60)
+        if max_chase is not None and res["trigger"]["pct_over"] > max_chase:
+            res.update(status="extended", reason="the %s bar closed %.2f%% above, past your --max-chase %.2f%%" % (
+                short(trig["et"]), res["trigger"]["pct_over"], max_chase))
         if dt and utc_of(dt) < eastern_to_utc(trig["end"]):
             res["data_note"] = ("Yahoo's last trade is %s, before this bar closed: its close can still move a cent or two"
                                 % to_eastern(utc_of(dt)).strftime("%H:%M:%S"))
@@ -566,6 +575,7 @@ def entry_doc(res, now_utc):
             "bar_index": t.get("bar_index"), "price": t.get("price"), "level": res.get("level"),
             "interval": res["interval"],
             "opening_range": {"high": orr["high"], "low": orr["low"], "minutes": orr["minutes"]} if orr else None,
+            "gapped_over": res.get("gapped_over"),
             "source": "yahoo", "checked_at": iso(now_utc), "reason": res.get("reason")}
 
 
@@ -580,7 +590,7 @@ def write_json(path, doc):
 
 # ---------------------------------------------------------------- words
 
-LABEL = {"triggered": "TRIGGERED", "waiting": "WAITING", "expired": "EXPIRED", "no-data": "NO DATA"}
+LABEL = {"triggered": "TRIGGERED", "extended": "EXTENDED", "waiting": "WAITING", "expired": "EXPIRED", "no-data": "NO DATA"}
 PHASE_LABEL = {"pre-open": "NOT OPEN YET", "forming": "RANGE FORMING", "closed": "MARKET CLOSED"}
 SHORT = {"pre-open": "not open", "forming": "forming", "closed": "closed"}
 
@@ -609,7 +619,13 @@ def describe(res):
             "" if orr["complete"] else ", still forming"))
     label = PHASE_LABEL.get(res["phase"]) or LABEL.get(res["status"], res["status"].upper())
     t = res.get("trigger")
-    if t:
+    if res.get("gapped_over"):
+        out.append("GAPPED OVER: it opened at $%.2f, already above the level $%.2f, so this is not a breakout "
+                   "from below. Your call." % (res["gapped_over"], res["level"]))
+    if t and res["status"] == "extended":
+        out.append("EXTENDED  %s ($%.2f at %s). Too far past the level to chase: not an entry. Nothing was placed."
+                   % (res["reason"], t["price"], t["time"]))
+    elif t:
         out.append("TRIGGERED %s at $%.2f: the %s bar (bar %d) closed above %s $%.2f (%+.2f%%%s)." % (
             t["time"], t["price"], short(datetime.datetime.strptime(t["bar_start"], "%H:%M")), t["bar_index"],
             "the range high" if res["setup"] == "orb" else "the level", res["level"], t["pct_over"],
@@ -659,6 +675,9 @@ def bar_line(b, res):
         note = "range so far $%.2f to $%.2f" % (min(x["l"] for x in seen), max(x["h"] for x in seen))
         if b["slot"] == n_or - 1:
             note = "opening range set: high $%.2f, low $%.2f" % (orr["high"], orr["low"])
+    elif t and t["bar_index"] == b["slot"] and res["status"] == "extended":
+        note = "EXTENDED: closed %+.2f%% over $%.2f, past --max-chase %.2f%%. Not an entry" % (
+            t["pct_over"], lvl, res["max_chase"])
     elif t and t["bar_index"] == b["slot"]:
         note = "TRIGGERED: closed above $%.2f (%+.2f%%). Get in now if you take it: %s, $%.2f" % (
             lvl, t["pct_over"], t["time"], t["price"])
@@ -757,6 +776,11 @@ def watch_loop(provider, clock, sleep, emit, opts, every=30, until=None, max_err
             if on_trigger:
                 on_trigger(res, now)
             return 0, res
+        if res["status"] == "extended":
+            for line in lines[1:]:
+                if not line.startswith("Opening range"):
+                    emit(line)
+            return 1, res
         if res["status"] == "expired" or local >= close_dt:
             emit("EXPIRED  %s." % (res["reason"] or "the market closed without a trigger"))
             return 1, res
@@ -790,8 +814,10 @@ def _opts(a, cfg):
         raise EntryError("--min-volume-x must be above 0")
     if a.level is not None and a.level <= 0:
         raise EntryError("--level must be a price above 0")
+    if a.max_chase is not None and a.max_chase < 0:
+        raise EntryError("--max-chase is a percent, 0 or more")
     return {"setup": a.setup, "or_minutes": a.or_minutes, "interval": a.interval, "level": a.level,
-            "min_volume_x": a.min_volume_x, "cfg": cfg}
+            "min_volume_x": a.min_volume_x, "cfg": cfg, "max_chase": a.max_chase}
 
 
 def _load(a, sym, now):
@@ -921,6 +947,8 @@ def main(argv=None):
         p.add_argument("--interval", choices=["5m", "1m"], default="5m")
         p.add_argument("--level", type=float, help="the price to close above (--setup level)")
         p.add_argument("--min-volume-x", type=float, help="trigger bar volume vs the range bars' average")
+        p.add_argument("--max-chase", type=float, metavar="PCT",
+                       help="a trigger close more than PCT%% over the level is 'extended', not an entry")
         p.add_argument("--side", default="buy", choices=["buy", "long", "sell", "short"], help="v2: buy only")
         p.add_argument("--now", help='pretend it is this New York time, e.g. "2026-10-19 10:15"')
         p.add_argument("--offline", metavar="PATH", help="saved Yahoo chart JSON (.json/.json.gz) or a folder")

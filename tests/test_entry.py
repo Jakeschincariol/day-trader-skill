@@ -165,6 +165,26 @@ class Rules(unittest.TestCase):
         with self.assertRaises(entry.EntryError):
             at("2026-10-19 10:30", setup="level")
 
+    def test_max_chase_marks_a_stretched_trigger_extended(self):
+        # the reel's trigger closes +0.55% over the range high
+        self.assertEqual(at("2026-10-19 10:15")["status"], "triggered")           # off by default
+        self.assertEqual(at("2026-10-19 10:15", max_chase=1)["status"], "triggered")
+        r = at("2026-10-19 10:15", max_chase=0.5)
+        self.assertEqual(r["status"], "extended")
+        self.assertEqual(r["trigger"]["price"], 364.18)
+        self.assertIn("past your --max-chase 0.50%", r["reason"])
+        text = " ".join(entry.describe(r))
+        self.assertIn("EXTENDED", text)
+        self.assertNotIn("moment to get in", text)
+
+    def test_a_level_under_the_open_is_flagged_gapped_over(self):
+        r = at("2026-10-19 10:30", setup="level", level=350)
+        self.assertGreater(r["gapped_over"], 350)
+        self.assertEqual(r["status"], "triggered")                              # a warning, not a block
+        self.assertIn("GAPPED OVER", " ".join(entry.describe(r)))
+        self.assertNotIn("gapped_over", at("2026-10-19 10:30", setup="level", level=365.5))
+        self.assertNotIn("gapped_over", at("2026-10-19 10:30"))                  # orb: the level is the range high
+
     def test_no_breakout_waits_then_expires_at_the_cutoff(self):
         d = no_breakout()
         r = at("2026-10-19 10:49", d)
@@ -561,6 +581,21 @@ class Cli(unittest.TestCase):
                              "--out", "x.json"])
         self.assertEqual(code, 1)
         self.assertFalse(os.path.exists("x.json"))
+
+    def test_max_chase_on_the_command_line(self):
+        code, text, _ = run(["check", "TSLA", "--offline", TSLA, "--now", "2026-10-19 10:15", "--max-chase", "0.5",
+                             "--write"])
+        self.assertEqual(code, 1)
+        self.assertIn("EXTENDED", text)
+        with open(os.path.join("trader", "entry.json")) as fh:
+            self.assertEqual(json.load(fh)["status"], "extended")                # /trader-exit refuses it
+        code, text, _ = run(["watch", "TSLA", "--offline", TSLA, "--now", "2026-10-19 09:50", "--max-chase", "0.5",
+                             "--out", "x.json"])
+        self.assertEqual(code, 1)
+        self.assertIn("10:10 bar  closed $364.18  EXTENDED", text)
+        self.assertFalse(os.path.exists("x.json"))
+        code, _, err = run(["check", "TSLA", "--offline", TSLA, "--max-chase", "-1"])
+        self.assertIn("--max-chase is a percent", err)
 
     def test_watchlist(self):
         os.mkdir("charts")
