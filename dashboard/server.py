@@ -61,8 +61,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
-CRED_FILE = os.path.join(HERE, ".t212.json")
-ACCESS_FILE = os.path.join(HERE, ".access.json")  # phone mode secret, git-ignored
+# where keys, the phone secret and caches live: next to server.py, or (the Windows app) %LOCALAPPDATA%\TraderDash
+DATA = os.environ.get("TRADERDASH_DATA") or HERE
+CRED_FILE = os.path.join(DATA, ".t212.json")
+ACCESS_FILE = os.path.join(DATA, ".access.json")  # phone mode secret, git-ignored
 UA = "Mozilla/5.0 (compatible; day-trader-skill-dashboard/1.0; +https://github.com/Jakeschincariol/day-trader-skill)"
 
 with open(os.path.join(HERE, "universe.json")) as _f:
@@ -2217,7 +2219,7 @@ def dividend_summary():
 
 # ---------------------------------------------------------------- logos
 
-LOGO_DIR = os.path.join(HERE, ".logo-cache")  # git-ignored; logos are their owners' trademarks
+LOGO_DIR = os.path.join(DATA, ".logo-cache")  # git-ignored; logos are their owners' trademarks
 LOGO_SOURCES = ("https://financialmodelingprep.com/image-stock/%s.png",
                 "https://assets.parqet.com/logos/symbol/%s?format=png")
 _logo_lock = threading.Lock()
@@ -2505,7 +2507,7 @@ def runners(extra=(), min_pct=10, limit=20):
     return cached(("runners", tuple(extra), min_pct), 60, load)
 
 
-DIR_FILE = os.path.join(HERE, ".symbols-cache.json")  # git-ignored, refreshed daily
+DIR_FILE = os.path.join(DATA, ".symbols-cache.json")  # git-ignored, refreshed daily
 with open(os.path.join(HERE, "world.json")) as _f:
     WORLD = json.load(_f)
 EXCH = {"Q": "Nasdaq", "N": "NYSE", "A": "NYSE American", "P": "NYSE Arca", "Z": "Cboe BZX", "V": "IEX"}
@@ -3649,7 +3651,7 @@ def funds_for_stock(symbol):
 
 # ---------------------------------------------------------------- track record of the dashboard's own advice
 
-ADVICE_FILE = os.path.join(HERE, ".advice-log.json")  # git-ignored, stays on this computer
+ADVICE_FILE = os.path.join(DATA, ".advice-log.json")  # git-ignored, stays on this computer
 ADVICE_KEYS = ("Theme full", "Review thesis", "Trim", "Wait", "Pricey", "Accumulate+", "Accumulate", "Hold")
 ADVICE_BENCH = "VWCE.DE"  # a world fund in euros: the yardstick a long-term investor could have bought instead
 ADVICE_HORIZONS = (("3m", 91), ("6m", 182), ("12m", 365))
@@ -3668,7 +3670,7 @@ def _advice_read():
 def _advice_write(d):
     tmp = None
     try:
-        fd, tmp = tempfile.mkstemp(dir=HERE, prefix=".advice-log.", suffix=".tmp")
+        fd, tmp = tempfile.mkstemp(dir=DATA, prefix=".advice-log.", suffix=".tmp")
         with os.fdopen(fd, "w") as f:
             json.dump(d, f)
         os.replace(tmp, ADVICE_FILE)
@@ -3762,7 +3764,7 @@ def advice_record(today=None, series_of=None):
 
 # ---------------------------------------------------------------- Revolut: import the statement file (no API exists)
 
-REVOLUT_FILE = os.path.join(HERE, ".revolut.json")  # git-ignored, stays on this computer
+REVOLUT_FILE = os.path.join(DATA, ".revolut.json")  # git-ignored, stays on this computer
 _rev_lock = threading.Lock()
 CCY_SIGNS = {"$": "USD", "€": "EUR", "£": "GBP", "CHF": "CHF", "USD": "USD", "EUR": "EUR", "GBP": "GBP"}
 REV_COLS = {
@@ -4407,8 +4409,8 @@ def challenger(symbols):
 
 # ---------------------------------------------------------------- Financial Modeling Prep (optional key): company figures outside the US
 
-FMP_FILE = os.path.join(HERE, ".fmp.json")          # the key, git-ignored, never sent to the browser
-FMP_CACHE_FILE = os.path.join(HERE, ".fmp-cache.json")  # answers kept 7 days: the free plan allows about 250 calls a day
+FMP_FILE = os.path.join(DATA, ".fmp.json")          # the key, git-ignored, never sent to the browser
+FMP_CACHE_FILE = os.path.join(DATA, ".fmp-cache.json")  # answers kept 7 days: the free plan allows about 250 calls a day
 FMP = {"key": None, "calls": 0, "day": None, "lastError": None}
 _fmp_lock = threading.Lock()
 _fmp_cache = {}
@@ -4641,7 +4643,7 @@ GC_GROUPS = [
     ("consumer", "Consumer and internet", ["AAPL", "TSLA", "NFLX", "HD", "NKE", "MCD", "SBUX", "BKNG", "UBER", "ABNB", "SPOT", "MELI"]),
 ]
 GC_TYPES = "trailingTotalRevenue,trailingFreeCashFlow,quarterlyTotalRevenue,annualTotalRevenue,annualFreeCashFlow"
-GC_FILE = os.path.join(HERE, ".fund-cache.json")  # git-ignored: Yahoo figures change once a quarter
+GC_FILE = os.path.join(DATA, ".fund-cache.json")  # git-ignored: Yahoo figures change once a quarter
 _gc_lock = threading.Lock()
 _gc_disk = {"loaded": False, "data": {}}
 
@@ -5411,7 +5413,7 @@ def ceo_news(symbols):
 # ---------------------------------------------------------------- FinanceDatabase (MIT, Jeroen Bouma): 120,000+ companies worldwide
 
 FDB_URL = "https://raw.githubusercontent.com/JerBouma/FinanceDatabase/main/compression/equities.bz2"
-FDB_FILE = os.path.join(HERE, ".fdb-equities.bz2")  # git-ignored, refreshed monthly
+FDB_FILE = os.path.join(DATA, ".fdb-equities.bz2")  # git-ignored, refreshed monthly
 FDB = {"rows": {}, "byIndustry": {}, "state": "not loaded", "at": 0, "error": None}
 _fdb_lock = threading.Lock()
 FDB_MAJOR = {"NMS", "NYQ", "NGM", "NCM", "ASE", "AMS", "GER", "PAR", "MIL", "MCE", "EBS", "LSE", "CPH", "STO", "HEL", "OSL", "BRU", "LIS", "VIE", "JPX", "KSC", "TAI", "HKG"}

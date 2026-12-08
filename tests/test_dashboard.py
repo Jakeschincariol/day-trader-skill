@@ -1803,3 +1803,48 @@ class AdviceTrackRecord(unittest.TestCase):
         self.assertEqual(three["Wait"]["beat"], 0)
         self.assertIn("6m", rec["horizons"])
         self.assertNotIn("12m", rec["horizons"])
+
+
+class WindowsApp(unittest.TestCase):
+    """TraderDash.exe's starter: keys in their own folder, old keys brought over once, nothing overwritten."""
+
+    def setUp(self):
+        self.L = load("dashboard/windows", "launch")
+        self.tmp = tempfile.mkdtemp()
+        self._env = {k: os.environ.get(k) for k in ("HOME", "TRADERDASH_DATA")}
+
+    def tearDown(self):
+        for k, v in self._env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    def test_old_keys_come_over_without_overwriting(self):
+        home = os.path.join(self.tmp, "home")
+        old = os.path.join(home, "TraderDash", "day-trader-skill-old", "dashboard")
+        os.makedirs(old)
+        open(os.path.join(old, "server.py"), "w").close()
+        for name, body in ((".t212.json", '{"key": "K"}'), (".access.json", '{"token": "OLD"}')):
+            with open(os.path.join(old, name), "w") as f:
+                f.write(body)
+        data = os.path.join(self.tmp, "data")
+        os.makedirs(data)
+        with open(os.path.join(data, ".access.json"), "w") as f:
+            f.write('{"token": "NEW"}')
+        os.environ["HOME"] = home
+        src, copied = self.L.import_old_settings(data)
+        self.assertEqual((os.path.abspath(src), copied), (os.path.abspath(old), [".t212.json"]))
+        with open(os.path.join(data, ".access.json")) as f:
+            self.assertEqual(f.read(), '{"token": "NEW"}')  # already there: kept
+        self.assertIsNone(self.L.import_old_settings(data))  # both keys present: nothing more to do
+
+    def test_data_folder_and_server_paths(self):
+        data = os.path.join(self.tmp, "td-data")
+        os.environ["TRADERDASH_DATA"] = data
+        self.assertEqual(self.L.data_dir(), data)
+        self.assertTrue(os.path.isdir(data))
+        s2 = load("dashboard", "server")
+        for p in (s2.CRED_FILE, s2.ACCESS_FILE, s2.FMP_FILE, s2.REVOLUT_FILE, s2.ADVICE_FILE, s2.GC_FILE, s2.FDB_FILE, s2.LOGO_DIR):
+            self.assertTrue(p.startswith(data), p)
+        self.assertTrue(s2.STATIC.startswith(s2.HERE))  # the page files still come from the app folder

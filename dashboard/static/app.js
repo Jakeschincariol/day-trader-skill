@@ -1711,7 +1711,9 @@
     $$("#tabs a").forEach((a) => { const on = a.dataset.tab === tab; a.classList.toggle("active", on); on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); });
     window.scrollTo(0, 0);
     const first = routeId === 1;
-    try { await pages[page](arg, new URLSearchParams(qs || "")); }
+    const prm = new URLSearchParams(qs || "");
+    if (prm.get("phone") === "1" && window.Trade) { history.replaceState(null, "", "#/" + path); setTimeout(() => window.Trade.openPhone(), 600); }
+    try { await pages[page](arg, prm); }
     catch (e) { view.innerHTML = `<div class="card empty"><h2>Something went wrong</h2><p class="error">${esc(e.message)}</p><p>Is the dashboard server still running?</p></div>`; }
     finally {
       const h = $("h1", view);

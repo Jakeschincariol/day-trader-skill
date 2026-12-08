@@ -14,6 +14,21 @@ to install, no signup.
 **Easiest start on Windows:** double-click `dashboard/start.bat` (or
 `start-phone.bat` to also use it on your iPhone). On a Mac: `start-phone.command`.
 
+## Windows app (TraderDash.exe): no Python needed
+
+Download [`dashboard/windows/TraderDash-windows.zip`](windows/TraderDash-windows.zip), right-click it → **Extract All**, and
+double-click **TraderDash.exe** in the new folder. It starts the dashboard in phone mode and opens the page with the iPhone QR
+code already showing: scan it with the iPhone camera (same Wi-Fi) and you're in.
+
+- Windows may say "Windows protected your PC" (the app isn't signed): **More info → Run anyway**. If Windows asks whether Python
+  may use the network, allow **Private networks** (that's what lets the iPhone connect).
+- Keys and settings live in `%LOCALAPPDATA%\TraderDash` (outside OneDrive, only your Windows account). The first time, keys saved
+  by an older unzipped copy (for example `C:\Users\you\TraderDash\...\dashboard`) are brought over, including the phone
+  secret, so an iPhone that was already set up keeps working.
+- It bundles the official Windows Python 3.13 (from NuGet) and a small starter; nothing is installed. To update, extract the new
+  zip and use the new folder. To build the zip yourself on Linux: `python3 dashboard/windows/build.py` (needs the MinGW
+  compiler and Pillow; see the top of that file).
+
 ## Use it on your iPhone
 
 1. Start the dashboard in phone mode: `python3 dashboard/server.py --phone`
