@@ -67,10 +67,16 @@ day bar by bar without waiting.
 - **Volume, if you want it.** `--min-volume-x 1.5` also needs the trigger
   bar's volume at 1.5 times the range bars' average. The 9:30 bar holds the
   opening auction, so 1.0 is already strict.
+- **Don't chase.** `--max-chase 0.5` turns a trigger bar that closes more than
+  0.5% above the level into **extended**: reported, not an entry. `check`
+  exits 1, `watch` stops without writing `trader/entry.json`, and
+  `/trader-exit` refuses it. Off unless you pass it.
+- **Gapped over.** A level setup whose first bar opens above the level is
+  flagged "GAPPED OVER": there was no breakout from below. Your call.
 - **Time limits.** No entries before 9:45 or after 15:30 (config). On a 1:00
   p.m. early close the cutoff moves up with the close, to 12:30.
 - **What it says.** Waiting (and how far the last close is from the level),
-  triggered, expired, or no data. Before 9:30: not open yet. Before 9:45: the
+  triggered, extended, expired, or no data. Before 9:30: not open yet. Before 9:45: the
   range is still forming. Weekends and NYSE holidays: the market is closed.
 
 ## Steps
