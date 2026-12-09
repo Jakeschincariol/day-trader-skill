@@ -11,10 +11,12 @@ rules shape almost every decision here:
 1. **Every number traces to a source.** The exchange, or arithmetic on the
    exchange. No vendor data, no estimates, no "approximately". If a figure
    cannot be traced, it does not get printed.
-2. **Nothing places an order.** These are research tools. The risk engine and
-   broker adapters live in [Sanyam](https://sanyam.app), where
-   there is exactly one unbypassable risk path. A pull request that adds an
-   order path here will be declined, however well written.
+2. **Nothing places an order.** These six skills read published exchange data
+   and do arithmetic on it. None of them can place, modify or cancel an order.
+   Nothing here is investment advice. The risk engine and broker adapters live
+   in [Sanyam](https://sanyam.app), where there is exactly one unbypassable
+   risk path. A pull request that adds an order path here will be declined,
+   however well written.
 
 ## Getting set up
 

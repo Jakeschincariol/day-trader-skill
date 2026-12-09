@@ -14,6 +14,9 @@ losing one.
 
 Free, MIT, no signup, no API key. Standard-library Python, 3.8 or newer.
 
+These six skills read published exchange data and do arithmetic on it.
+None of them can place an order. Nothing here is investment advice.
+
 ## Install
 
 In Claude Code, one line installs all six and keeps them updated:
