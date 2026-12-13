@@ -14,11 +14,13 @@ import argparse, datetime as dt, json, math, os, sys
 from zoneinfo import ZoneInfo
 
 NY = ZoneInfo("America/New_York")
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+ROOT = os.environ.get("TRADER_ROOT") or os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 LOOKBACK = 12        # 12 x 5 min = 1 hour of prior bars
 VOL_MULT = 1.5       # signal bar volume must beat 1.5x the lookback average
 STOP_BARS = 3        # stop = lowest low of the last 3 bars
 TARGET_R = 2.0       # target = 2R
+KEEP_BARS = 40       # newest bars kept per symbol (setup needs about 13)
+FIELDS = ("t", "o", "h", "l", "c", "v")
 UNIVERSE = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "AMD", "AVGO", "NFLX",
             "JPM", "BAC", "WMT", "KO", "PEP", "XOM", "CVX", "DIS", "INTC", "ORCL"]
 
@@ -38,7 +40,12 @@ def parse_bars(path):
     bars = raw.get("data", {}).get("bars", raw)
     out = {}
     for sym, rows in bars.items():
-        out[sym] = sorted(rows, key=lambda b: b["t"])
+        if not isinstance(rows, list):
+            rows = []
+        good = [b for b in rows if isinstance(b, dict) and all(k in b for k in FIELDS)
+                and all(b[k] is not None for k in FIELDS)]
+        # keep only the newest bars the setup needs; the rest is never read
+        out[sym] = sorted(good, key=lambda b: b["t"])[-KEEP_BARS:]
     return out
 
 
@@ -161,7 +168,8 @@ def main():
             json.dump({"created_by": "paper_loop", "created_at": now.isoformat(), "status": "proposed",
                        "paper": True, "note": "Proposals only. Run trader-risk, then approve each order.",
                        "orders": orders}, f, indent=2)
-    print(json.dumps({"status": "scanned", "now": now.isoformat(), "proposed": len(orders),
+    print(json.dumps({"status": "ok", "result": "proposals" if orders else "no_qualifying_setups",
+                      "now": now.isoformat(), "proposed": len(orders),
                       "decisions": decisions}, indent=1))
 
 
