@@ -170,6 +170,32 @@ class PaperExec(unittest.TestCase):
         os.remove(os.path.join(ROOT, "trader", "state", "standing.json"))
         self.assertIsNone(PE.standing_auth(CFG, "2026-12-16")[0])
 
+    def test_requests_lists_only_passing_orders_with_flat_fields(self):
+        self.write("state/standing.json", self.STANDING)
+        self.write("orders.json", {"orders": [order(), order(qty=4)]})  # second breaks the $1 limit
+        ready = [r["request"] for r in PE.run_check(send=None, today="2026-12-16") if not r["blocked"]]
+        self.assertEqual(len(ready), 1)
+        self.assertEqual(ready[0]["stop_loss_stop_price"], "24.90")
+
+    def test_record_fill_once_and_blocks_duplicate_records(self):
+        self.write("state/standing.json", self.STANDING)
+        o = order()
+        self.write("orders.json", {"orders": [o]})
+        cid = PE.client_id(o)
+        self.assertTrue(PE.record_fill(cid, {"status": "filled", "order_id": "x"})["recorded"])
+        self.assertFalse(PE.record_fill(cid, {"status": "filled"})["recorded"])
+        blocked = PE.run_check(send=None, today="2026-12-16")[0]["blocked"]
+        self.assertIn("duplicate: already sent as %s" % cid, blocked)
+
+    def test_day_summary_counts_orders_sent_today(self):
+        self.write("state/standing.json", self.STANDING)
+        self.write("orders.json", {"orders": [order()]})
+        PE.run_check(send=self.broker, today="2026-12-16")
+        day = dt.datetime.now().strftime("%Y-%m-%d")
+        summ = PE.day_summary(day)
+        self.assertEqual(summ["orders_sent"], 1)
+        self.assertEqual(summ["symbols"], ["AMD"])
+
     def test_no_leverage_or_short_flags_allowed(self):
         self.write("config.json", dict(CFG, allow_margin=True))
         self.propose(order())

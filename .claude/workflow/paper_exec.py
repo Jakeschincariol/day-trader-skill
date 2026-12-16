@@ -144,6 +144,44 @@ def run_check(send=None, today=None):
     return results
 
 
+def record_fill(cid, fill):
+    """Record a broker result for an order that was already placed. Refuses a second record."""
+    state = load(P("state", "broker.json"), {"positions": [], "sent": {}, "realized_pnl_today": 0.0})
+    if cid in state["sent"]:
+        return {"recorded": False, "reason": "already recorded: %s" % cid}
+    orders = load(P("orders.json"), {"orders": []})["orders"]
+    o = next((x for x in orders if client_id(x) == cid), None)
+    if o is None:
+        return {"recorded": False, "reason": "no proposal matches %s" % cid}
+    state["sent"][cid] = fill
+    state["positions"].append({"symbol": o["symbol"], "exposure": int(o["qty"]) * o["plan"]["entry"],
+                               "max_loss": round(int(o["qty"]) * o["plan"]["risk_per_share"], 2)})
+    save(P("state", "broker.json"), state)
+    log_path = P("state", "exec_log.jsonl")
+    os.makedirs(os.path.dirname(log_path), exist_ok=True)
+    with open(log_path, "a") as f:
+        f.write(json.dumps({"at": dt.datetime.now().isoformat(), "client_order_id": cid,
+                            "symbol": o["symbol"], "qty": int(o["qty"]), "fill": fill,
+                            "auth": "standing"}) + "\n")
+    return {"recorded": True, "client_order_id": cid}
+
+
+def day_summary(day):
+    """Orders sent and P&L for one day, from the exec log and fill log."""
+    log_path = P("state", "exec_log.jsonl")
+    sent = []
+    if os.path.exists(log_path):
+        with open(log_path) as f:
+            sent = [json.loads(l) for l in f if l.strip()]
+    today_sent = [r for r in sent if r["at"][:10] == day]
+    fills = load(P("state", "fills.json"), [])
+    rep = daily_report(fills, day)
+    rep["orders_sent"] = len(today_sent)
+    rep["symbols"] = sorted({r["symbol"] for r in today_sent})
+    rep["halted"] = halted()
+    return rep
+
+
 def grant_standing(days):
     """Record standing paper authorization, bounded by the saved rules and an expiry date."""
     cfg = load(P("config.json"), None)
@@ -169,8 +207,11 @@ def daily_report(fills, day):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["check", "report", "halt", "resume", "grant-standing", "revoke-standing"])
+    ap.add_argument("cmd", choices=["check", "report", "halt", "resume", "grant-standing", "revoke-standing",
+                                    "requests", "record", "summary"])
     ap.add_argument("--days", type=int, default=7, help="standing authorization length, max 30")
+    ap.add_argument("--cid", default=None, help="client_order_id to record")
+    ap.add_argument("--fill", default=None, help="JSON result returned by the broker for --cid")
     a = ap.parse_args()
     if a.cmd == "halt":
         os.makedirs(P("state"), exist_ok=True)
@@ -188,6 +229,16 @@ def main():
         if os.path.exists(P("state", "standing.json")):
             os.remove(P("state", "standing.json"))
         print("standing authorization revoked")
+    elif a.cmd == "requests":
+        # Only orders that pass every check, including standing authorization, come out here.
+        ready = [r["request"] for r in run_check(send=None) if not r["blocked"]]
+        print(json.dumps(ready, indent=1))
+    elif a.cmd == "record":
+        if not a.cid or not a.fill:
+            sys.exit("record needs --cid and --fill")
+        print(json.dumps(record_fill(a.cid, json.loads(a.fill)), indent=1))
+    elif a.cmd == "summary":
+        print(json.dumps(day_summary(dt.datetime.now().strftime("%Y-%m-%d")), indent=1))
     elif a.cmd == "check":
         print(json.dumps(run_check(send=None), indent=1))  # no broker is passed: checks only
     else:
