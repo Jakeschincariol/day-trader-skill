@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""Paper-only setup scanner for the 30-minute workflow. Standard library only.
+"""Paper-only setup scanner for the scheduled workflow. Standard library only.
 
-Input: Alpaca get_stock_bars output saved to a JSON file (5Min bars, 20 symbols).
-Does: finds breakout setups on the latest completed bar, sizes them to the
-saved rules (trader/config.json), drops duplicates, writes PROPOSED orders to
-trader/orders.json and appends every decision to trader/state/log.jsonl.
-Never talks to a broker and never places an order.
+Input: one or more Alpaca get_stock_bars outputs saved to JSON files (5Min bars,
+fetched in batches). Each file may carry a next_page_token; a symbol from a
+file whose pagination was not exhausted is rejected, never guessed.
 
-    python3 paper_loop.py --bars <saved_bars.json>
-    python3 paper_loop.py --bars <saved_bars.json> --now "2026-12-14 10:15"
+Does: checks coverage and freshness per symbol, finds breakout setups on the
+latest bar, sizes them to the saved rules (trader/config.json), drops
+duplicates, writes PROPOSED orders to trader/orders.json and appends every
+decision to trader/state/log.jsonl. Never talks to a broker, never places.
+
+    python3 paper_loop.py --bars batch1.json --bars batch2.json ...
+    python3 paper_loop.py --bars all.json --now "2026-12-14 10:15"
 """
 import argparse, datetime as dt, json, math, os, sys
 from zoneinfo import ZoneInfo
@@ -20,39 +23,67 @@ VOL_MULT = 1.5       # signal bar volume must beat 1.5x the lookback average
 STOP_BARS = 3        # stop = lowest low of the last 3 bars
 TARGET_R = 2.0       # target = 2R
 KEEP_BARS = 40       # newest bars kept per symbol (setup needs about 13)
+MAX_BAR_AGE_MIN = 15 # latest bar start must be this recent, or the data is stale
 FIELDS = ("t", "o", "h", "l", "c", "v")
 UNIVERSE = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "AMD", "AVGO", "NFLX",
             "JPM", "BAC", "WMT", "KO", "PEP", "XOM", "CVX", "DIS", "INTC", "ORCL"]
+DEFAULT_WINDOW = ("09:45", "15:30")  # used only if the saved config lacks the keys
 
 
-def load_json(path, default):
+def load_json(path, default=None):
     if not os.path.exists(path):
         return default
     with open(path) as f:
         return json.load(f)
 
 
-def parse_bars(path):
-    """Accepts the saved Alpaca tool output ({"data": {"bars": {SYM: [...]}}}) or a bare {SYM: [...]}."""
-    raw = load_json(path, None)
-    if raw is None:
-        sys.exit("bars file not found: %s" % path)
-    bars = raw.get("data", {}).get("bars", raw)
+def parse_time(s):
+    return dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def load_bars(paths):
+    """Merge batch files. Returns (bars by symbol, symbols that cannot be trusted)."""
+    merged, untrusted = {}, set()
+    for p in paths:
+        raw = load_json(p)
+        if raw is None:
+            sys.exit("bars file not found: %s" % p)
+        data = raw.get("data", raw) if isinstance(raw, dict) else {}
+        bars = data.get("bars", {}) if isinstance(data, dict) else {}
+        token = data.get("next_page_token") if isinstance(data, dict) else None
+        if not isinstance(bars, dict):
+            bars = {}
+        for sym, rows in bars.items():
+            if not isinstance(rows, list):
+                rows = []
+            good = [b for b in rows if isinstance(b, dict) and all(k in b for k in FIELDS)
+                    and all(b[k] is not None for k in FIELDS)]
+            merged.setdefault(sym, []).extend(good)
+            if token:  # more pages exist, so this batch is not the whole truth
+                untrusted.add(sym)
     out = {}
-    for sym, rows in bars.items():
-        if not isinstance(rows, list):
-            rows = []
-        good = [b for b in rows if isinstance(b, dict) and all(k in b for k in FIELDS)
-                and all(b[k] is not None for k in FIELDS)]
-        # keep only the newest bars the setup needs; the rest is never read
-        out[sym] = sorted(good, key=lambda b: b["t"])[-KEEP_BARS:]
-    return out
+    for sym, rows in merged.items():
+        by_time = {b["t"]: b for b in rows}  # a repeated bar from two batches counts once
+        out[sym] = sorted(by_time.values(), key=lambda b: b["t"])[-KEEP_BARS:]
+    return out, untrusted
+
+
+def check_data(sym, rows, now, untrusted):
+    """Return a reason the symbol cannot be used, or None if its data is usable."""
+    if sym in untrusted:
+        return "pagination not exhausted; batch too large"
+    if not rows:
+        return "no bars"
+    if len(rows) < LOOKBACK + 1:
+        return "too few bars (%d)" % len(rows)
+    age = (now - parse_time(rows[-1]["t"])).total_seconds() / 60
+    if age > MAX_BAR_AGE_MIN:
+        return "stale: last bar %s is %.0f min old" % (rows[-1]["t"], age)
+    return None
 
 
 def setup_for(sym, rows):
-    """Long breakout on the latest bar. Returns dict or None with a reason."""
-    if len(rows) < LOOKBACK + 1:
-        return None, "not enough bars"
+    """Long breakout on the latest bar. Returns (setup, None) or (None, reason)."""
     last = rows[-1]
     prior = rows[-(LOOKBACK + 1):-1]
     hi = max(b["h"] for b in prior)
@@ -87,15 +118,15 @@ def size(setup, cfg, cash_used):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--bars", required=True)
+    ap.add_argument("--bars", action="append", required=True, help="a saved bars file; repeat per batch")
     ap.add_argument("--now", default=None, help="pretend New York time, e.g. 2026-12-14 10:15")
     args = ap.parse_args()
-    args.bars = os.path.abspath(args.bars)
+    bar_files = [os.path.abspath(p) for p in args.bars]
     os.chdir(ROOT)  # trader/ paths are relative to the project root
 
     now = dt.datetime.strptime(args.now, "%Y-%m-%d %H:%M").replace(tzinfo=NY) if args.now \
         else dt.datetime.now(NY)
-    cfg = load_json("trader/config.json", None)
+    cfg = load_json("trader/config.json")
     if cfg is None:
         sys.exit("missing trader/config.json (saved rules)")
     if cfg.get("paper") is not True or cfg.get("broker") != "alpaca":
@@ -103,9 +134,13 @@ def main():
     if cfg.get("allow_margin") or cfg.get("allow_short") or cfg.get("allow_options"):
         sys.exit("refusing: margin, shorts and options must stay off")
 
+    # Entry window comes from the saved rules: no entries before the open-buffer, none after the cutoff.
+    open_t = cfg.get("no_entries_before", DEFAULT_WINDOW[0])
+    close_t = cfg.get("no_entries_after", DEFAULT_WINDOW[1])
     hhmm = now.strftime("%H:%M")
-    if now.weekday() >= 5 or not ("09:30" <= hhmm < cfg["no_entries_after"]):
-        print(json.dumps({"status": "outside_entry_window", "now": now.isoformat()}))
+    if now.weekday() >= 5 or not (open_t <= hhmm < close_t):
+        print(json.dumps({"status": "outside_entry_window", "now": now.isoformat(),
+                          "window": [open_t, close_t]}))
         return
 
     today = now.strftime("%Y-%m-%d")
@@ -118,12 +153,13 @@ def main():
     risk_today = sum(r["max_loss"] for r in today_rows)
     cash_used = sum(r["qty"] * r["entry"] for r in today_rows)
 
-    bars = parse_bars(args.bars)
+    bars, untrusted = load_bars(bar_files)
     orders, decisions = [], []
     for sym in UNIVERSE:
         rows = bars.get(sym, [])
-        if not rows:
-            decisions.append({"symbol": sym, "decision": "skip", "reason": "no bars"})
+        reason = check_data(sym, rows, now, untrusted)
+        if reason:
+            decisions.append({"symbol": sym, "decision": "skip", "reason": reason})
             continue
         setup, reason = setup_for(sym, rows)
         if setup is None:
@@ -156,6 +192,15 @@ def main():
                               "max_loss": max_loss, "reason": ""})
         seen[key] = decisions[-1]["decision"]
 
+    # Coverage: how many of the 20 symbols had usable, complete, fresh data this run.
+    usable = [d["symbol"] for d in decisions if not d.get("reason", "").startswith(
+        ("no bars", "pagination", "too few", "stale"))]
+    missing = [d["symbol"] for d in decisions if d.get("reason", "") == "no bars"]
+    rejected = {d["symbol"]: d["reason"] for d in decisions
+                if d.get("reason", "").startswith(("pagination", "too few", "stale"))}
+    coverage = {"expected": len(UNIVERSE), "usable": len(usable), "missing": missing, "rejected": rejected}
+    complete = len(usable) == len(UNIVERSE)
+
     os.makedirs("trader/state", exist_ok=True)
     with open(seen_path, "w") as f:
         json.dump(seen, f, indent=1)
@@ -168,8 +213,9 @@ def main():
             json.dump({"created_by": "paper_loop", "created_at": now.isoformat(), "status": "proposed",
                        "paper": True, "note": "Proposals only. Run trader-risk, then approve each order.",
                        "orders": orders}, f, indent=2)
-    print(json.dumps({"status": "ok", "result": "proposals" if orders else "no_qualifying_setups",
-                      "now": now.isoformat(), "proposed": len(orders),
+    print(json.dumps({"status": "ok" if complete else "partial",
+                      "result": "proposals" if orders else "no_qualifying_setups",
+                      "now": now.isoformat(), "proposed": len(orders), "coverage": coverage,
                       "decisions": decisions}, indent=1))
 
 
