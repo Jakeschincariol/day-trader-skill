@@ -208,11 +208,12 @@ def main():
         for d in decisions:
             if d["decision"] != "skip":
                 f.write(json.dumps(dict(d, date=today, at=now.isoformat())) + "\n")
-    if orders:
-        with open("trader/orders.json", "w") as f:
-            json.dump({"created_by": "paper_loop", "created_at": now.isoformat(), "status": "proposed",
-                       "paper": True, "note": "Proposals only. Run trader-risk, then approve each order.",
-                       "orders": orders}, f, indent=2)
+    # Always overwrite, so a proposal from an earlier run can never be sent after its bar is gone.
+    os.makedirs("trader", exist_ok=True)
+    with open("trader/orders.json", "w") as f:
+        json.dump({"created_by": "paper_loop", "created_at": now.isoformat(), "status": "proposed",
+                   "paper": True, "note": "Replaced on every scan. Only this run's proposals are valid.",
+                   "orders": orders}, f, indent=2)
     print(json.dumps({"status": "ok" if complete else "partial",
                       "result": "proposals" if orders else "no_qualifying_setups",
                       "now": now.isoformat(), "proposed": len(orders), "coverage": coverage,

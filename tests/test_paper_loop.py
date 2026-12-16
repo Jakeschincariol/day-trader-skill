@@ -62,6 +62,12 @@ class PaperLoop(unittest.TestCase):
         self.assertLessEqual(int(o["qty"]) * o["plan"]["entry"], 100.0)
         self.assertEqual(o["plan"]["bar_time"], "2026-12-14T15:05:00Z")
 
+    def test_orders_file_is_replaced_each_scan(self):
+        self.run_scan(self.write_bars(self.breakout_bars()))
+        self.run_scan(self.write_bars({"data": {"bars": {}}}))
+        orders = json.load(open(os.path.join(self.root, "trader", "orders.json")))["orders"]
+        self.assertEqual(orders, [])
+
     def test_duplicate_bar_is_not_proposed_twice(self):
         p = self.write_bars(self.breakout_bars())
         self.run_scan(p)
