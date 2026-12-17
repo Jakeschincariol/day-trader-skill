@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.tmp
+.DS_Store
+# local trading data and keys
+trader/
