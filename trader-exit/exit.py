@@ -656,9 +656,11 @@ def cmd_plan(a):
         d = os.path.dirname(a.write)
         if d:
             os.makedirs(d, exist_ok=True)
-        with open(a.write, "w", encoding="utf-8") as fh:
+        tmp = a.write + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(plan, fh, indent=2)
             fh.write("\n")
+        os.replace(tmp, a.write)
     if a.json:
         print(json.dumps(dict(plan, warnings=warnings), indent=2))
         return 0

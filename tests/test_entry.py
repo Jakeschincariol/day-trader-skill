@@ -350,7 +350,13 @@ class Network(unittest.TestCase):
 
     def test_still_busy_is_one_plain_error(self):
         self.answers(429, 429, 429, 429)
-        code, out, err = run(["check", "TSLA", "--now", "2026-10-19 10:15"])
+        # Pin "today": the 60-day guard in chart_range() would otherwise reject 2026-10-19 once it is old enough.
+        real_now = entry.utc_now
+        entry.utc_now = lambda: datetime.datetime(2026, 10, 19, 14, 15)
+        try:
+            code, out, err = run(["check", "TSLA", "--now", "2026-10-19 10:15"])
+        finally:
+            entry.utc_now = real_now
         self.assertEqual(code, 1)
         self.assertIn("HTTP 429", err)
         self.assertNotIn("Traceback", err)
