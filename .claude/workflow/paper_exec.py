@@ -124,7 +124,7 @@ def daily_report(fills, day):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["check", "report", "halt", "resume"])
+    ap.add_argument("cmd", choices=["check", "requests", "report", "halt", "resume"])
     a = ap.parse_args()
     if a.cmd == "halt":
         os.makedirs(P("state"), exist_ok=True)
@@ -134,6 +134,9 @@ def main():
         if os.path.exists(P("state", "HALT")):
             os.remove(P("state", "HALT"))
         print("resumed")
+    elif a.cmd == "requests":
+        # lists only orders that passed every check; sends nothing
+        print(json.dumps([r["request"] for r in run_check(send=None) if not r["blocked"]], indent=1))
     elif a.cmd == "check":
         print(json.dumps(run_check(send=None), indent=1))  # no broker is passed: checks only
     else:

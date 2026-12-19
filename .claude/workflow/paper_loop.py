@@ -87,10 +87,11 @@ def size(setup, cfg, cash_used):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--bars", required=True)
+    ap.add_argument("--bars", required=True, action="append",
+                    help="saved bars file; repeat for each batch (all batches are merged)")
     ap.add_argument("--now", default=None, help="pretend New York time, e.g. 2026-12-14 10:15")
     args = ap.parse_args()
-    args.bars = os.path.abspath(args.bars)
+    args.bars = [os.path.abspath(b) for b in args.bars]
     os.chdir(ROOT)  # trader/ paths are relative to the project root
 
     now = dt.datetime.strptime(args.now, "%Y-%m-%d %H:%M").replace(tzinfo=NY) if args.now \
@@ -118,7 +119,9 @@ def main():
     risk_today = sum(r["max_loss"] for r in today_rows)
     cash_used = sum(r["qty"] * r["entry"] for r in today_rows)
 
-    bars = parse_bars(args.bars)
+    bars = {}
+    for path in args.bars:
+        bars.update(parse_bars(path))  # each batch file adds its symbols
     orders, decisions = [], []
     for sym in UNIVERSE:
         rows = bars.get(sym, [])
