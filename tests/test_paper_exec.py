@@ -33,6 +33,7 @@ class FakeBroker:
 
 class PaperExec(unittest.TestCase):
     def setUp(self):
+        PE.ROOT = ROOT  # isolate this fixture from the other test classes
         shutil.rmtree(os.path.join(ROOT, "trader"), ignore_errors=True)
         os.makedirs(os.path.join(ROOT, "trader", "state"))
         self.write("config.json", CFG)
@@ -212,6 +213,100 @@ class PaperExec(unittest.TestCase):
     def test_client_id_is_stable_for_same_proposal(self):
         self.assertEqual(PE.client_id(order()), PE.client_id(order()))
         self.assertNotEqual(PE.client_id(order()), PE.client_id(order(bar="2026-12-14T15:10:00Z")))
+
+
+class FillAccounting(unittest.TestCase):
+    """Regression: a rejected order must not reserve exposure, and a partial fill counts only what filled."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="pexec_fill_")
+        PE.ROOT = self.root  # the module reads its root once at import
+        os.makedirs(os.path.join(self.root, "trader", "state"), exist_ok=True)
+        with open(os.path.join(self.root, "trader", "config.json"), "w") as f:
+            json.dump(CFG, f)
+        o = order(qty=10, entry=25.0, stop=24.5, target=26.0)
+        with open(os.path.join(self.root, "trader", "orders.json"), "w") as f:
+            json.dump({"orders": [o]}, f)
+        self.cid = PE.client_id(o)
+
+    def positions(self):
+        return json.load(open(os.path.join(self.root, "trader", "state", "broker.json")))["positions"]
+
+    def test_rejected_order_reserves_no_exposure(self):
+        PE.record_fill(self.cid, {"status": "rejected", "filled_qty": "0", "filled_avg_price": None})
+        self.assertEqual(self.positions(), [])
+
+    def test_partial_fill_counts_only_filled_quantity(self):
+        PE.record_fill(self.cid, {"status": "partially_filled", "filled_qty": "4", "filled_avg_price": "25.10"})
+        self.assertEqual(len(self.positions()), 1)
+        self.assertAlmostEqual(self.positions()[0]["exposure"], 4 * 25.10, places=2)
+        self.assertAlmostEqual(self.positions()[0]["max_loss"], 4 * 0.5, places=2)
+
+    def test_full_fill_uses_fill_price_not_proposal_price(self):
+        PE.record_fill(self.cid, {"status": "filled", "filled_qty": "10", "filled_avg_price": "25.20"})
+        self.assertAlmostEqual(self.positions()[0]["exposure"], 10 * 25.20, places=2)
+
+
+class Reconcile(unittest.TestCase):
+    """Regression: unknown broker state must halt, never read as zero positions."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="pexec_rec_")
+        PE.ROOT = self.root
+        os.makedirs(os.path.join(self.root, "trader", "state"), exist_ok=True)
+        with open(os.path.join(self.root, "trader", "config.json"), "w") as f:
+            json.dump(CFG, f)
+
+    def halted(self):
+        return os.path.exists(os.path.join(self.root, "trader", "state", "HALT"))
+
+    def test_unreadable_broker_state_halts_and_is_not_ok(self):
+        r = PE.reconcile({"__unreadable__": "timeout"}, "2026-12-19")
+        self.assertFalse(r["ok"])
+        self.assertTrue(self.halted())
+
+    def test_matching_empty_state_passes_and_is_recorded_for_today(self):
+        r = PE.reconcile({"data": {"result": []}}, "2026-12-19")
+        self.assertTrue(r["ok"])
+        self.assertTrue(PE.is_reconciled("2026-12-19"))
+        self.assertFalse(PE.is_reconciled("2026-12-20"))
+
+    def test_broker_position_missing_locally_halts(self):
+        r = PE.reconcile({"data": {"result": [{"symbol": "AMD", "qty": "3"}]}}, "2026-12-19")
+        self.assertFalse(r["ok"])
+        self.assertTrue(self.halted())
+
+    def test_quantity_mismatch_halts(self):
+        PE.save(PE.P("state", "broker.json"), {"positions": [{"symbol": "AMD", "qty": 3, "exposure": 75,
+                                                             "max_loss": 1.5}], "sent": {}, "realized_pnl_today": 0})
+        r = PE.reconcile([{"symbol": "AMD", "qty": "2"}], "2026-12-19")
+        self.assertFalse(r["ok"])
+        self.assertTrue(self.halted())
+
+    def test_matching_position_passes(self):
+        PE.save(PE.P("state", "broker.json"), {"positions": [{"symbol": "AMD", "qty": 3, "exposure": 75,
+                                                             "max_loss": 1.5}], "sent": {}, "realized_pnl_today": 0})
+        self.assertTrue(PE.reconcile([{"symbol": "AMD", "qty": "3"}], "2026-12-19")["ok"])
+
+
+class PendingOrders(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="pexec_open_")
+        PE.ROOT = self.root
+        os.makedirs(os.path.join(self.root, "trader", "state"), exist_ok=True)
+
+    def test_open_broker_order_halts_reconcile(self):
+        r = PE.reconcile_all({"data": {"result": []}}, {"data": {"result": [{"symbol": "AMD", "id": "x"}]}}, "2026-12-19")
+        self.assertFalse(r["ok"])
+        self.assertTrue(os.path.exists(PE.P("state", "HALT")))
+
+    def test_unreadable_orders_halts(self):
+        r = PE.reconcile_all({"data": {"result": []}}, {"__unreadable__": "timeout"}, "2026-12-19")
+        self.assertFalse(r["ok"])
+
+    def test_no_open_orders_and_matching_positions_pass(self):
+        r = PE.reconcile_all({"data": {"result": []}}, {"data": {"result": []}}, "2026-12-19")
+        self.assertTrue(r["ok"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,27 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__Alpaca_Paper_Trading__get_account_info",
+      "mcp__Alpaca_Paper_Trading__get_clock",
+      "mcp__Alpaca_Paper_Trading__get_all_positions",
+      "mcp__Alpaca_Paper_Trading__get_orders",
+      "mcp__Alpaca_Paper_Trading__get_order_by_id",
+      "mcp__Alpaca_Paper_Trading__get_stock_bars",
+      "mcp__Alpaca_Paper_Trading__place_stock_order",
+      "Bash(python3 .claude/workflow/paper_loop.py:*)",
+      "Bash(python3 .claude/workflow/paper_exec.py requests)",
+      "Bash(python3 .claude/workflow/paper_exec.py reconcile:*)",
+      "Bash(python3 .claude/workflow/paper_exec.py record:*)",
+      "Bash(python3 .claude/workflow/paper_exec.py summary)",
+      "Bash(python3 .claude/workflow/paper_exec.py halt)"
+    ],
+    "deny": [
+      "mcp__Alpaca_Paper_Trading__close_position",
+      "mcp__Alpaca_Paper_Trading__close_all_positions",
+      "mcp__Alpaca_Paper_Trading__cancel_all_orders",
+      "mcp__Alpaca_Paper_Trading__place_crypto_order",
+      "mcp__Alpaca_Paper_Trading__place_option_order",
+      "mcp__Alpaca_Paper_Trading__update_account_config"
+    ]
+  }
+}
