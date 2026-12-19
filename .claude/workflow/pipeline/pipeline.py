@@ -7,7 +7,7 @@
 
 Phases (when the scheduled task fires them, New York time):
   premarket  08:00   news, analyst, pelosi  (they need live Yahoo/SEC/House feeds)
-  open_scan  10:20-15:20 every hour  scan, entry, exit, timemachine, budget, risk, broker, alerts
+  open_scan  10:20-15:20 every hour  data, scan, entry, exit, timemachine, budget, risk, broker, executor, alerts
   eod        16:15   summary
 
 Safeguards:
@@ -40,9 +40,13 @@ CODE_VERSION = "1"
 REPLAYS = 10000
 CANDIDATES = 3          # scan hits checked for a trigger, in scan order
 HIST_DAYS = 100         # calendar days of history for the Time Machine (about 60 sessions)
+UNIVERSE = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "AMD", "AVGO", "NFLX",
+            "JPM", "BAC", "WMT", "KO", "PEP", "XOM", "CVX", "DIS", "INTC", "ORCL"]
+MAX_BAR_AGE_MIN = 15    # a bar older than this at --now means the data is stale
 PHASES = {
     "premarket": ["news", "analyst", "pelosi"],
-    "open_scan": ["scan", "entry", "exit", "timemachine", "budget", "risk", "broker", "alerts"],
+    "open_scan": ["data", "scan", "entry", "exit", "timemachine", "budget", "risk", "broker", "executor",
+                  "alerts"],
     "eod": ["summary"],
 }
 
@@ -67,6 +71,8 @@ class Run:
         self.stamp = "%s-%s" % (day.isoformat(), now.replace(":", ""))
         self.stages = []
         self.halted = os.path.exists(self.p("trader", "state", "HALT"))
+        self.partial = False
+        self.charts_syms = set()
         self.candidates = []
         self.triggered = None
         self.charts = self.p("trader", "cache", "charts", self.stamp)
@@ -130,25 +136,22 @@ class Run:
             return self.record("scan", "no_setup", "no opening-range breakouts so far", cached)
         self.record("scan", "ok", "%d hits: %s" % (len(hits), ", ".join(self.candidates)), cached)
 
-    def entry(self):
-        if not self.candidates:
-            return self.record("entry", "skipped", "no scan hits")
-        for sym in self.candidates[:CANDIDATES]:
-            rc, out, err, cached = self.call(
-                "entry:" + sym, [script("trader-entry/entry.py"), "check", sym, "--now", self.now_str,
-                                 "--offline", self.charts, "--write", "trader/entry.json"],
-                _files(self.charts), ["trader/entry.json"])
-            if rc != 0:
-                continue
-            ent = json.load(open(self.p("trader", "entry.json")))
-            if ent.get("status") == "triggered":
-                self.triggered = sym
-                return self.record("entry", "ok", "%s triggered" % sym, cached)
-        self.record("entry", "no_trigger", "no candidate triggered by %s" % self.now)
+    def entry_for(self, sym):
+        """Check one scan hit with trader-entry. True if it triggered (entry.json holds it)."""
+        rc, out, err, cached = self.call(
+            "entry:" + sym, [script("trader-entry/entry.py"), "check", sym, "--now", self.now_str,
+                             "--offline", self.charts, "--write", "trader/entry.json"],
+            _files(self.charts), ["trader/entry.json"])
+        if rc == 0 and json.load(open(self.p("trader", "entry.json"))).get("status") == "triggered":
+            self.triggered = sym
+            self.record("entry", "ok", "%s triggered" % sym, cached)
+            return True
+        self.record("entry", "no_trigger", "%s: no trigger by %s" % (sym, self.now))
+        return False
 
     def exit(self):
         if not self.triggered:
-            return self.record("exit", "skipped", "no entry")
+            return self.record("exit", "skipped", "no triggered setup")
         rc, out, err, cached = self.call(
             "exit", [script("trader-exit/exit.py"), "plan", "--from", "trader/entry.json", "--target", "2R",
                      "--config", "trader/config.json", "--write", "trader/plan.json"],
@@ -167,8 +170,8 @@ class Run:
         return sym, path
 
     def timemachine(self):
-        if not os.path.exists(self.p("trader", "plan.json")):
-            return self.record("timemachine", "skipped", "no plan")
+        if not self.triggered:
+            return self.record("timemachine", "skipped", "no triggered setup")
         sym, hist = self.hist()
         rc, out, err, cached = self.call(
             "timemachine", [script("trader-timemachine/timemachine.py"), "run", "--plan", "trader/plan.json",
@@ -180,8 +183,8 @@ class Run:
         self.record("timemachine", "ok", "%d replays + history for %s" % (REPLAYS, sym), cached)
 
     def budget(self):
-        if not os.path.exists(self.p("trader", "plan.json")):
-            return self.record("budget", "skipped", "no plan")
+        if not self.triggered:
+            return self.record("budget", "skipped", "no triggered setup")
         rc, out, err, cached = self.call(
             "budget", [script("trader-budget/size.py"), "--plan", "trader/plan.json", "--config",
                        "trader/config.json", "--now", self.now_str, "--write", "trader/orders.json"],
@@ -223,6 +226,91 @@ class Run:
         waiting = "waiting for your yes" in out
         self.record("broker", "awaiting_approval" if waiting else "not_ready",
                     "ticket at %s; nothing sent" % self.rel(path), cached)
+
+    def data_check(self, bars_by_sym):
+        """Full coverage and fresh bars, or the run stops. Partial (--syms) runs never reach the executor."""
+        fresh, stale, missing = [], [], []
+        for sym in UNIVERSE if not self.partial else sorted(self.charts_syms):
+            rows = [b for b in bars_by_sym.get(sym, []) if b["t"] <= self.until]
+            if not rows:
+                missing.append(sym)
+                continue
+            age = (self.until - (rows[-1]["t"] + dt.timedelta(minutes=5))).total_seconds() / 60
+            (fresh if age <= MAX_BAR_AGE_MIN else stale).append(sym)
+        if self.partial:
+            return self.record("data", "partial", "%d symbols; partial runs never reach the executor" % len(fresh))
+        if missing or stale:
+            return self.record("data", "incomplete", "missing %s; stale %s" % (missing or "-", stale or "-"))
+        self.record("data", "ok", "20/20 usable, all bars within %d minutes" % MAX_BAR_AGE_MIN)
+        return True
+
+    def executor(self):
+        """Ask the authorized executor for the requests that pass every check. Nothing is sent here.
+        The scheduled session places each request with the broker tool and then calls record."""
+        if self.partial:
+            return self.record("executor", "skipped", "partial run")
+        if not self.passed_risk():
+            return self.record("executor", "skipped", "no order passed trader-risk")
+        env = dict(os.environ, TRADER_ROOT=self.root)
+        proc = subprocess.run([sys.executable, "-I", script(".claude/workflow/paper_exec.py"), "requests"],
+                              cwd=self.root, env=env, capture_output=True, text=True, timeout=120)
+        if proc.returncode != 0:
+            return self.record("executor", "blocked", proc.stderr.strip()[-200:] or "refused")
+        reqs = json.loads(proc.stdout or "[]")
+        path = self.p("trader", "state", "requests-%s.json" % self.stamp)
+        with open(path, "w") as fh:
+            json.dump(reqs, fh, indent=2)
+        if not reqs:
+            return self.record("executor", "none", "no request passed every check")
+        self.record("executor", "ready", "%d request(s) for the scheduled session to place: %s"
+                    % (len(reqs), self.rel(path)))
+
+    def premarket_news(self):
+        """trader-news: headlines and moves for the universe. SEC filings join when sec_user_agent is set."""
+        path = self.p("trader", "state", "news-%s.json" % self.day.isoformat())
+        rc, out, err, _ = self.call(
+            "news", [script("trader-news/news.py"), "--tickers", ",".join(UNIVERSE), "--json", "--no-sec"],
+            [], [])
+        if crashed(err) or rc not in (0, 1):
+            return self.record("news", "error", (out + err).strip()[-200:])
+        doc = json.loads(out)
+        bad = [n for n in doc.get("notes", []) if "could not reach" in n]
+        if bad:
+            return self.record("news", "error", bad[0][:200])
+        with open(path, "w") as fh:
+            json.dump(doc, fh, indent=2)
+        self.record("news", "ok", "%d headlines, %d moves; saved %s" % (
+            len(doc.get("items", [])), len(doc.get("moves", [])), self.rel(path)))
+
+    def premarket_analyst(self):
+        """trader-analyst: SEC EDGAR numbers. Needs the SEC contact user agent from trader/config.json."""
+        cfg = json.load(open(self.p("trader", "config.json")))
+        ua = (os.environ.get("SEC_USER_AGENT") or cfg.get("sec_user_agent") or "").strip()
+        if not ua or ua.startswith("Your Name") or "example.com" in ua:  # placeholder is not a contact
+            ua = ""
+        if not ua:
+            return self.record("analyst", "blocked", "needs sec_user_agent in trader/config.json (your name and email)")
+        rc, out, err, _ = self.call(
+            "analyst", [script("trader-analyst/facts.py"), "--json"] + UNIVERSE, [], [])
+        if crashed(err) or rc != 0:
+            return self.record("analyst", "error", (out + err).strip()[-200:])
+        path = self.p("trader", "state", "analyst-%s.json" % self.day.isoformat())
+        with open(path, "w") as fh:
+            fh.write(out)
+        self.record("analyst", "ok", "EDGAR figures for %d tickers; saved %s" % (len(UNIVERSE), self.rel(path)))
+
+    def premarket_pelosi(self):
+        """trader-pelosi: House periodic transaction reports filed in the last 30 days."""
+        since = (self.day - dt.timedelta(days=30)).isoformat()
+        rc, out, err, _ = self.call(
+            "pelosi", [script("trader-pelosi/ptr.py"), "index", "--since", since, "--json"], [], [])
+        if crashed(err) or rc != 0:
+            return self.record("pelosi", "error", (out + err).strip()[-200:])
+        filings = json.loads(out)
+        path = self.p("trader", "state", "pelosi-%s.json" % self.day.isoformat())
+        with open(path, "w") as fh:
+            fh.write(out)
+        self.record("pelosi", "ok", "%d PTR filings since %s; saved %s" % (len(filings), since, self.rel(path)))
 
     def passed_risk(self):
         return any(s["stage"] == "risk" and s["status"] == "pass" for s in self.stages)
@@ -298,8 +386,9 @@ def run(args):
         print("summary written to " + r.rel(path))
         return 0
     if args.phase == "premarket":
-        for name in PHASES["premarket"]:
-            r.skipped_network(name, "needs a live feed this environment cannot reach (Yahoo/SEC/House)")
+        r.premarket_news()
+        r.premarket_analyst()
+        r.premarket_pelosi()
         out, path = r.summary()
         print(json.dumps({"phase": "premarket", "stages": out["stages"], "halted": r.halted}, indent=2))
         return 0
@@ -307,21 +396,40 @@ def run(args):
     shutil.rmtree(r.charts, ignore_errors=True)  # no files left over from an earlier run
     written = adapter.day_charts(r.bars, day, r.charts, syms=args.syms.split(",") if args.syms else None,
                                  until=r.until)
+    r.partial = bool(args.syms)
+    r.charts_syms = set(written)
     if not written:
-        r.record("scan", "no_data", "no bars for %s up to %s in the supplied files" % (day, args.now))
+        r.record("data", "no_data", "no bars for %s up to %s in the supplied files" % (day, args.now))
         for name in PHASES["open_scan"][1:]:
-            r.record(name, "skipped", "no charts")
+            r.record(name, "skipped", "no data")
+        out, path = r.summary()
+        print(json.dumps({"day": out["day"], "stages": [(s["stage"], s["status"], s["detail"]) for s in r.stages],
+                          "summary": r.rel(path)}, indent=2))
+        return 0
+    bars_by_sym = adapter.load_bars(r.bars)
+    if r.data_check(bars_by_sym) is not True and not r.partial:
+        for name in PHASES["open_scan"][1:]:
+            r.record(name, "skipped", "data not complete and fresh")
         out, path = r.summary()
         print(json.dumps({"day": out["day"], "stages": [(s["stage"], s["status"], s["detail"]) for s in r.stages],
                           "summary": r.rel(path)}, indent=2))
         return 0
     r.scan()
-    r.entry()
-    r.exit()
-    r.timemachine()
-    r.budget()
+    # Try each scan hit in order. The first triggered setup that trader-budget can size wins.
+    for sym in r.candidates[:CANDIDATES]:
+        if r.entry_for(sym):
+            r.exit()
+            r.timemachine()
+            r.budget()
+            if os.path.exists(r.p("trader", "orders.json")):
+                break
+            r.triggered = None  # sized out: try the next candidate
+    if not r.triggered:
+        for name in ("exit", "timemachine", "budget"):
+            r.record(name, "skipped", "no triggered setup could be sized")
     r.risk()
     r.broker()
+    r.executor()
     r.alerts()
     out, path = r.summary()
     print(json.dumps({"day": out["day"], "as_of": out["as_of"], "halted": out["halted"],

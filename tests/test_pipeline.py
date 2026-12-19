@@ -121,9 +121,12 @@ class FullRun(unittest.TestCase):
 
     def test_pipeline_has_no_execution_path(self):
         src = open(os.path.join(PIPE, "pipeline.py")).read()
-        self.assertNotIn("paper_exec", src)
+        # The only paper_exec call allowed is the read-only "requests" listing.
+        self.assertEqual(src.count('paper_exec.py"), "requests"'), 1)
         self.assertNotIn("place_stock_order", src)
         self.assertNotIn("ticket.py approve", src)
+        self.assertNotIn('"record"', src)
+        self.assertNotIn('"reconcile"', src)
 
 
 class SafeguardsAndStates(unittest.TestCase):
@@ -174,17 +177,37 @@ class SafeguardsAndStates(unittest.TestCase):
             fh.write('{"data":{"bars":{"AAPL":[]}}}')
         pipeline.main(["run", "--root", root, "--day", "2026-12-11", "--now", "10:15", "--raw", raw])
         st = stages(root)
-        self.assertEqual(st["scan"]["status"], "no_data")
+        self.assertEqual(st["data"]["status"], "no_data")
+        self.assertEqual(st["scan"]["status"], "skipped")
         self.assertEqual(st["broker"]["status"], "skipped")
         shutil.rmtree(root, ignore_errors=True)
 
-    def test_network_only_skills_are_skipped_not_faked(self):
+    def test_analyst_is_blocked_without_a_real_sec_contact(self):
         root = make_root()
-        pipeline.main(["run", "--root", root, "--day", DAY.isoformat(), "--now", "08:00", "--phase", "premarket"])
-        st = stages(root, "2026-12-11-0800")
-        for name in ("news", "analyst", "pelosi"):
-            self.assertEqual(st[name]["status"], "skipped")
-            self.assertIn("live feed", st[name]["detail"])
+        cfg = os.path.join(root, "trader", "config.json")
+        json.dump({"sec_user_agent": "Your Name you@example.com"}, open(cfg, "w"))
+        run = pipeline.Run(root, DAY, "08:00", None, None)
+        os.environ.pop("SEC_USER_AGENT", None)
+        run.premarket_analyst()
+        self.assertEqual(run.stages[-1]["status"], "blocked")
+        shutil.rmtree(root, ignore_errors=True)
+
+    def test_executor_refuses_until_reconciled(self):
+        root = make_root()
+        pipeline.main(["run", "--root", root, "--day", DAY.isoformat(), "--now", "10:15", "--syms", "AMD"])
+        run = pipeline.Run(root, DAY, "10:15", None, None)
+        run.stages = [{"stage": "risk", "status": "pass"}]
+        run.partial = False
+        run.executor()
+        self.assertEqual(run.stages[-1]["status"], "blocked")
+        shutil.rmtree(root, ignore_errors=True)
+
+    def test_partial_run_never_reaches_executor(self):
+        root = make_root()
+        pipeline.main(["run", "--root", root, "--day", DAY.isoformat(), "--now", "10:15", "--syms", "AMD"])
+        st = stages(root)
+        self.assertEqual(st["executor"]["status"], "skipped")
+        self.assertEqual(st["data"]["status"], "partial")
         shutil.rmtree(root, ignore_errors=True)
 
     def test_crash_detection_is_strict(self):
@@ -197,8 +220,11 @@ class RiskPath(unittest.TestCase):
         root = make_root()
         pipeline.main(["run", "--root", root, "--day", DAY.isoformat(), "--now", "10:15", "--syms", "AMD"])
         st = stages(root)
-        self.assertEqual(st["budget"]["status"], "no_order")
-        self.assertIn("max loss", st["budget"]["detail"])
+        budget = [s for s in json.load(open(os.path.join(root, "trader", "state", "pipeline",
+                  "2026-12-11-1015.json")))["stages"] if s["stage"] == "budget"]
+        self.assertEqual(budget[0]["status"], "no_order")  # the first sizing attempt is the real answer
+        self.assertIn("max loss", budget[0]["detail"])
+        self.assertEqual(budget[-1]["status"], "skipped")
         self.assertEqual(st["risk"]["status"], "skipped")
         self.assertEqual(st["broker"]["status"], "skipped")
         shutil.rmtree(root, ignore_errors=True)
