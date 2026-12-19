@@ -33,6 +33,7 @@ class FakeBroker:
 
 class PaperExec(unittest.TestCase):
     def setUp(self):
+        PE.ROOT = ROOT  # isolate this fixture from the other test classes
         shutil.rmtree(os.path.join(ROOT, "trader"), ignore_errors=True)
         os.makedirs(os.path.join(ROOT, "trader", "state"))
         self.write("config.json", CFG)
