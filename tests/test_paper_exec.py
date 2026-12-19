@@ -288,5 +288,25 @@ class Reconcile(unittest.TestCase):
         self.assertTrue(PE.reconcile([{"symbol": "AMD", "qty": "3"}], "2026-12-19")["ok"])
 
 
+class PendingOrders(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="pexec_open_")
+        PE.ROOT = self.root
+        os.makedirs(os.path.join(self.root, "trader", "state"), exist_ok=True)
+
+    def test_open_broker_order_halts_reconcile(self):
+        r = PE.reconcile_all({"data": {"result": []}}, {"data": {"result": [{"symbol": "AMD", "id": "x"}]}}, "2026-12-19")
+        self.assertFalse(r["ok"])
+        self.assertTrue(os.path.exists(PE.P("state", "HALT")))
+
+    def test_unreadable_orders_halts(self):
+        r = PE.reconcile_all({"data": {"result": []}}, {"__unreadable__": "timeout"}, "2026-12-19")
+        self.assertFalse(r["ok"])
+
+    def test_no_open_orders_and_matching_positions_pass(self):
+        r = PE.reconcile_all({"data": {"result": []}}, {"data": {"result": []}}, "2026-12-19")
+        self.assertTrue(r["ok"])
+
+
 if __name__ == "__main__":
     unittest.main()
