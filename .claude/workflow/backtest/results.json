@@ -1,0 +1,281 @@
+{
+  "windows": {
+    "in_sample": [
+      "2026-09-25",
+      "2026-12-18",
+      60
+    ],
+    "out_of_sample": [
+      "2026-08-25",
+      "2026-09-24",
+      22
+    ]
+  },
+  "baseline": {
+    "in_sample": {
+      "trades": 77,
+      "net": -2.79,
+      "net_pct": -2.79,
+      "win_rate": 36.4,
+      "avg_win": 0.447,
+      "avg_loss": -0.312,
+      "profit_factor": 0.82,
+      "max_drawdown": 4.47,
+      "max_drawdown_pct": 4.47,
+      "gross_before_costs": 2.99,
+      "slippage": 5.6,
+      "fees": 0.18,
+      "exits": {
+        "stop": 38,
+        "target": 11,
+        "flat": 28,
+        "time": 0
+      },
+      "analysis": {
+        "by_exit": {
+          "flat": {
+            "n": 28,
+            "net": 5.22,
+            "win_pct": 60.7
+          },
+          "stop": {
+            "n": 38,
+            "net": -13.96,
+            "win_pct": 0.0
+          },
+          "target": {
+            "n": 11,
+            "net": 5.95,
+            "win_pct": 100.0
+          }
+        },
+        "by_entry_hour": {
+          "10": {
+            "n": 5,
+            "net": -0.23,
+            "win_pct": 40.0
+          },
+          "11": {
+            "n": 18,
+            "net": 1.82,
+            "win_pct": 55.6
+          },
+          "12": {
+            "n": 18,
+            "net": -0.93,
+            "win_pct": 27.8
+          },
+          "13": {
+            "n": 15,
+            "net": -2.11,
+            "win_pct": 33.3
+          },
+          "14": {
+            "n": 9,
+            "net": -1.99,
+            "win_pct": 0.0
+          },
+          "15": {
+            "n": 12,
+            "net": 0.66,
+            "win_pct": 50.0
+          }
+        },
+        "by_stop_distance": {
+          "0.3-0.6%": {
+            "n": 27,
+            "net": -1.46,
+            "win_pct": 40.7
+          },
+          "<0.3%": {
+            "n": 29,
+            "net": -2.02,
+            "win_pct": 27.6
+          },
+          ">=0.6%": {
+            "n": 21,
+            "net": 0.69,
+            "win_pct": 42.9
+          }
+        },
+        "by_symbol": {
+          "BAC": {
+            "n": 18,
+            "net": -1.59,
+            "win_pct": 22.2
+          },
+          "INTC": {
+            "n": 12,
+            "net": 2.45,
+            "win_pct": 58.3
+          },
+          "KO": {
+            "n": 28,
+            "net": -0.81,
+            "win_pct": 42.9
+          },
+          "NFLX": {
+            "n": 16,
+            "net": -2.19,
+            "win_pct": 25.0
+          },
+          "ORCL": {
+            "n": 3,
+            "net": -0.65,
+            "win_pct": 33.3
+          }
+        },
+        "gross_wins_vs_losses": {
+          "avg_gross_win": 0.512,
+          "avg_gross_loss": -0.231
+        }
+      }
+    },
+    "out_of_sample": {
+      "trades": 25,
+      "net": -4.69,
+      "net_pct": -4.69,
+      "win_rate": 12.0,
+      "avg_win": 0.585,
+      "avg_loss": -0.293,
+      "profit_factor": 0.27,
+      "max_drawdown": 4.69,
+      "max_drawdown_pct": 4.69,
+      "gross_before_costs": -2.62,
+      "slippage": 2.01,
+      "fees": 0.06,
+      "exits": {
+        "stop": 19,
+        "target": 1,
+        "flat": 5,
+        "time": 0
+      }
+    }
+  },
+  "min_stop_0.3pct": {
+    "in_sample": {
+      "trades": 53,
+      "net": -1.24,
+      "net_pct": -1.24,
+      "win_rate": 37.7,
+      "avg_win": 0.609,
+      "avg_loss": -0.407,
+      "profit_factor": 0.91,
+      "max_drawdown": 6.06,
+      "max_drawdown_pct": 6.06,
+      "gross_before_costs": 2.38,
+      "slippage": 3.51,
+      "fees": 0.11,
+      "exits": {
+        "stop": 24,
+        "target": 8,
+        "flat": 21,
+        "time": 0
+      }
+    },
+    "out_of_sample": {
+      "trades": 10,
+      "net": -1.41,
+      "net_pct": -1.41,
+      "win_rate": 30.0,
+      "avg_win": 0.493,
+      "avg_loss": -0.413,
+      "profit_factor": 0.51,
+      "max_drawdown": 1.7,
+      "max_drawdown_pct": 1.7,
+      "gross_before_costs": -0.54,
+      "slippage": 0.84,
+      "fees": 0.02,
+      "exits": {
+        "stop": 5,
+        "target": 0,
+        "flat": 5,
+        "time": 0
+      }
+    }
+  },
+  "trend_sma_20": {
+    "in_sample": {
+      "trades": 73,
+      "net": -1.34,
+      "net_pct": -1.34,
+      "win_rate": 37.0,
+      "avg_win": 0.47,
+      "avg_loss": -0.305,
+      "profit_factor": 0.9,
+      "max_drawdown": 3.74,
+      "max_drawdown_pct": 3.74,
+      "gross_before_costs": 4.1,
+      "slippage": 5.27,
+      "fees": 0.17,
+      "exits": {
+        "stop": 37,
+        "target": 9,
+        "flat": 27,
+        "time": 0
+      }
+    },
+    "out_of_sample": {
+      "trades": 24,
+      "net": -4.83,
+      "net_pct": -4.83,
+      "win_rate": 8.3,
+      "avg_win": 0.791,
+      "avg_loss": -0.291,
+      "profit_factor": 0.25,
+      "max_drawdown": 4.83,
+      "max_drawdown_pct": 4.83,
+      "gross_before_costs": -2.89,
+      "slippage": 1.88,
+      "fees": 0.06,
+      "exits": {
+        "stop": 19,
+        "target": 1,
+        "flat": 4,
+        "time": 0
+      }
+    }
+  },
+  "time_stop_12": {
+    "in_sample": {
+      "trades": 101,
+      "net": -2.78,
+      "net_pct": -2.78,
+      "win_rate": 38.6,
+      "avg_win": 0.281,
+      "avg_loss": -0.222,
+      "profit_factor": 0.8,
+      "max_drawdown": 3.67,
+      "max_drawdown_pct": 3.67,
+      "gross_before_costs": 4.85,
+      "slippage": 7.41,
+      "fees": 0.23,
+      "exits": {
+        "stop": 32,
+        "target": 7,
+        "flat": 12,
+        "time": 50
+      }
+    },
+    "out_of_sample": {
+      "trades": 29,
+      "net": -4.54,
+      "net_pct": -4.54,
+      "win_rate": 17.2,
+      "avg_win": 0.387,
+      "avg_loss": -0.27,
+      "profit_factor": 0.3,
+      "max_drawdown": 4.54,
+      "max_drawdown_pct": 4.54,
+      "gross_before_costs": -2.17,
+      "slippage": 2.3,
+      "fees": 0.07,
+      "exits": {
+        "stop": 16,
+        "target": 1,
+        "flat": 2,
+        "time": 10
+      }
+    }
+  }
+}
