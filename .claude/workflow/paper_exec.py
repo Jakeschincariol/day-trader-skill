@@ -164,6 +164,28 @@ def reconcile(raw, today):
     return {"ok": True, "positions": broker}
 
 
+def reconcile_all(raw_positions, raw_orders, today):
+    """Positions AND open orders must reconcile before any send. Either failing halts."""
+    open_problems = open_orders_check(raw_orders)
+    if open_problems:
+        os.makedirs(P("state"), exist_ok=True)
+        open(P("state", "HALT"), "w").close()
+        if os.path.exists(P("state", "reconciled.json")):
+            os.remove(P("state", "reconciled.json"))
+        return {"ok": False, "reason": "pending broker orders", "open_orders": open_problems}
+    return reconcile(raw_positions, today)
+
+
+def open_orders_check(raw):
+    """Open broker orders must be none before new ones are sent. Unreadable output halts."""
+    if isinstance(raw, dict) and "__unreadable__" in raw:
+        return ["open orders unreadable: %s" % raw["__unreadable__"]]
+    rows = raw.get("data", {}).get("result", raw) if isinstance(raw, dict) else raw
+    if not isinstance(rows, list):
+        return ["open orders output is not a list"]
+    return ["open order %s %s" % (r.get("symbol"), r.get("id", "?")) for r in rows] if rows else []
+
+
 def is_reconciled(today):
     rec = load(P("state", "reconciled.json"), None)
     return bool(rec and rec.get("ok") is True and rec.get("date") == today)
@@ -266,6 +288,7 @@ def main():
     ap.add_argument("cmd", choices=["check", "report", "halt", "resume", "grant-standing", "revoke-standing",
                                     "requests", "record", "summary", "reconcile"])
     ap.add_argument("--positions", default=None, help="saved get_all_positions output for reconcile")
+    ap.add_argument("--orders", default=None, help="saved get_orders (open) output for reconcile")
     ap.add_argument("--days", type=int, default=7, help="standing authorization length, max 30")
     ap.add_argument("--cid", default=None, help="client_order_id to record")
     ap.add_argument("--fill", default=None, help="JSON result returned by the broker for --cid")
@@ -300,8 +323,12 @@ def main():
             raw = load(a.positions, None)
         except (OSError, ValueError) as e:
             raw = {"__unreadable__": str(e)}
-        print(json.dumps(reconcile(raw if raw is not None else {"__unreadable__": "missing"},
-                                   dt.datetime.now().strftime("%Y-%m-%d")), indent=1))
+        try:
+            orders = load(a.orders, None) if a.orders else {"__unreadable__": "no --orders file given"}
+        except (OSError, ValueError) as e:
+            orders = {"__unreadable__": str(e)}
+        print(json.dumps(reconcile_all(raw if raw is not None else {"__unreadable__": "missing"}, orders,
+                                       dt.datetime.now().strftime("%Y-%m-%d")), indent=1))
     elif a.cmd == "record":
         if not a.cid or not a.fill:
             sys.exit("record needs --cid and --fill")
