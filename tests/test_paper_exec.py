@@ -246,5 +246,47 @@ class FillAccounting(unittest.TestCase):
         self.assertAlmostEqual(self.positions()[0]["exposure"], 10 * 25.20, places=2)
 
 
+class Reconcile(unittest.TestCase):
+    """Regression: unknown broker state must halt, never read as zero positions."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="pexec_rec_")
+        PE.ROOT = self.root
+        os.makedirs(os.path.join(self.root, "trader", "state"), exist_ok=True)
+        with open(os.path.join(self.root, "trader", "config.json"), "w") as f:
+            json.dump(CFG, f)
+
+    def halted(self):
+        return os.path.exists(os.path.join(self.root, "trader", "state", "HALT"))
+
+    def test_unreadable_broker_state_halts_and_is_not_ok(self):
+        r = PE.reconcile({"__unreadable__": "timeout"}, "2026-12-19")
+        self.assertFalse(r["ok"])
+        self.assertTrue(self.halted())
+
+    def test_matching_empty_state_passes_and_is_recorded_for_today(self):
+        r = PE.reconcile({"data": {"result": []}}, "2026-12-19")
+        self.assertTrue(r["ok"])
+        self.assertTrue(PE.is_reconciled("2026-12-19"))
+        self.assertFalse(PE.is_reconciled("2026-12-20"))
+
+    def test_broker_position_missing_locally_halts(self):
+        r = PE.reconcile({"data": {"result": [{"symbol": "AMD", "qty": "3"}]}}, "2026-12-19")
+        self.assertFalse(r["ok"])
+        self.assertTrue(self.halted())
+
+    def test_quantity_mismatch_halts(self):
+        PE.save(PE.P("state", "broker.json"), {"positions": [{"symbol": "AMD", "qty": 3, "exposure": 75,
+                                                             "max_loss": 1.5}], "sent": {}, "realized_pnl_today": 0})
+        r = PE.reconcile([{"symbol": "AMD", "qty": "2"}], "2026-12-19")
+        self.assertFalse(r["ok"])
+        self.assertTrue(self.halted())
+
+    def test_matching_position_passes(self):
+        PE.save(PE.P("state", "broker.json"), {"positions": [{"symbol": "AMD", "qty": 3, "exposure": 75,
+                                                             "max_loss": 1.5}], "sent": {}, "realized_pnl_today": 0})
+        self.assertTrue(PE.reconcile([{"symbol": "AMD", "qty": "3"}], "2026-12-19")["ok"])
+
+
 if __name__ == "__main__":
     unittest.main()

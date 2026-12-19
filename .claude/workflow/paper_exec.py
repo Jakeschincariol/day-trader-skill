@@ -119,10 +119,54 @@ def add_position(state, o, fill):
     if status not in ("filled", "partially_filled") or filled <= 0:
         return None
     price = float((fill or {}).get("filled_avg_price") or o["plan"]["entry"])
-    pos = {"symbol": o["symbol"], "exposure": round(filled * price, 2),
+    pos = {"symbol": o["symbol"], "qty": filled, "exposure": round(filled * price, 2),
            "max_loss": round(filled * o["plan"]["risk_per_share"], 2)}
     state["positions"].append(pos)
     return pos
+
+
+def broker_positions(raw):
+    """Accepts the saved get_all_positions output, with or without its data/result wrapper."""
+    if isinstance(raw, dict) and "__unreadable__" in raw:
+        raise ValueError(raw["__unreadable__"])
+    rows = raw.get("data", {}).get("result", raw) if isinstance(raw, dict) else raw
+    if isinstance(rows, dict):
+        rows = rows.get("result", [])
+    if not isinstance(rows, list):
+        raise ValueError("positions output is not a list")
+    out = {}
+    for r in rows:
+        out[r["symbol"]] = out.get(r["symbol"], 0.0) + float(r["qty"])
+    return out
+
+
+def reconcile(raw, today):
+    """Compare broker positions with local state. Any mismatch or unreadable input halts trading
+    until a person runs `resume`. A passing reconcile is recorded for today only."""
+    try:
+        broker = broker_positions(raw)
+    except (KeyError, TypeError, ValueError) as e:
+        os.makedirs(P("state"), exist_ok=True)
+        open(P("state", "HALT"), "w").close()
+        return {"ok": False, "reason": "broker state unreadable: %s" % e}
+    state = load(P("state", "broker.json"), {"positions": [], "sent": {}, "realized_pnl_today": 0.0})
+    local = {}
+    for p in state["positions"]:
+        if "qty" not in p:
+            local = None
+            break
+        local[p["symbol"]] = local.get(p["symbol"], 0.0) + float(p["qty"])
+    if local is None or any(abs(broker.get(k, 0) - local.get(k, 0)) > 1e-9 for k in set(broker) | set(local)):
+        os.makedirs(P("state"), exist_ok=True)
+        open(P("state", "HALT"), "w").close()
+        return {"ok": False, "reason": "broker and local positions differ", "broker": broker, "local": local}
+    save(P("state", "reconciled.json"), {"date": today, "ok": True, "positions": broker})
+    return {"ok": True, "positions": broker}
+
+
+def is_reconciled(today):
+    rec = load(P("state", "reconciled.json"), None)
+    return bool(rec and rec.get("ok") is True and rec.get("date") == today)
 
 
 def run_check(send=None, today=None):
@@ -220,7 +264,8 @@ def daily_report(fills, day):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["check", "report", "halt", "resume", "grant-standing", "revoke-standing",
-                                    "requests", "record", "summary"])
+                                    "requests", "record", "summary", "reconcile"])
+    ap.add_argument("--positions", default=None, help="saved get_all_positions output for reconcile")
     ap.add_argument("--days", type=int, default=7, help="standing authorization length, max 30")
     ap.add_argument("--cid", default=None, help="client_order_id to record")
     ap.add_argument("--fill", default=None, help="JSON result returned by the broker for --cid")
@@ -243,8 +288,20 @@ def main():
         print("standing authorization revoked")
     elif a.cmd == "requests":
         # Only orders that pass every check, including standing authorization, come out here.
+        today = dt.datetime.now().strftime("%Y-%m-%d")
+        if not is_reconciled(today) or halted():
+            sys.exit("refusing: broker state not reconciled today (run reconcile first) or halted")
         ready = [r["request"] for r in run_check(send=None) if not r["blocked"]]
         print(json.dumps(ready, indent=1))
+    elif a.cmd == "reconcile":
+        if not a.positions:
+            sys.exit("reconcile needs --positions <saved get_all_positions output>")
+        try:
+            raw = load(a.positions, None)
+        except (OSError, ValueError) as e:
+            raw = {"__unreadable__": str(e)}
+        print(json.dumps(reconcile(raw if raw is not None else {"__unreadable__": "missing"},
+                                   dt.datetime.now().strftime("%Y-%m-%d")), indent=1))
     elif a.cmd == "record":
         if not a.cid or not a.fill:
             sys.exit("record needs --cid and --fill")
