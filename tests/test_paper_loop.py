@@ -37,9 +37,13 @@ class PaperLoop(unittest.TestCase):
             json.dump(data, f)
         return p
 
-    def run_scan(self, bars_path, now="2026-12-14 10:15"):
-        r = subprocess.run([sys.executable, SCRIPT, "--bars", bars_path, "--now", now],
-                           capture_output=True, text=True, env=self.env)
+    def run_scan(self, bars_paths, now="2026-12-14 10:15"):
+        if isinstance(bars_paths, str):
+            bars_paths = [bars_paths]
+        args = [sys.executable, SCRIPT, "--now", now]
+        for p in bars_paths:
+            args += ["--bars", p]
+        r = subprocess.run(args, capture_output=True, text=True, env=self.env)
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)
 
@@ -58,6 +62,12 @@ class PaperLoop(unittest.TestCase):
         self.assertLessEqual(int(o["qty"]) * o["plan"]["entry"], 100.0)
         self.assertEqual(o["plan"]["bar_time"], "2026-12-14T15:05:00Z")
 
+    def test_orders_file_is_replaced_each_scan(self):
+        self.run_scan(self.write_bars(self.breakout_bars()))
+        self.run_scan(self.write_bars({"data": {"bars": {}}}))
+        orders = json.load(open(os.path.join(self.root, "trader", "orders.json")))["orders"]
+        self.assertEqual(orders, [])
+
     def test_duplicate_bar_is_not_proposed_twice(self):
         p = self.write_bars(self.breakout_bars())
         self.run_scan(p)
@@ -69,13 +79,15 @@ class PaperLoop(unittest.TestCase):
         data = {"data": {"bars": {"AMD": None, "AAPL": "oops", "MSFT": [{"t": "x"}],
                                   "NVDA": [None, 5], "TSLA": flat_then(bar("2026-12-14T15:05:00Z", 1, 1, 1, None, 1))}}}
         out = self.run_scan(self.write_bars(data))
-        self.assertEqual(out["status"], "ok")
+        self.assertIn(out["status"], ("ok", "partial"))
         self.assertEqual(out["proposed"], 0)
 
     def test_no_qualifying_setups_is_a_successful_scan(self):
         flat = {"data": {"bars": {"KO": flat_then(bar("2026-12-14T15:05:00Z", 25, 25.1, 24.95, 25.0, 1000))}}}
         out = self.run_scan(self.write_bars(flat))
-        self.assertEqual((out["status"], out["result"]), ("ok", "no_qualifying_setups"))
+        # one symbol of 20 is partial coverage, but a clean scan with no setup is still a success
+        self.assertEqual(out["result"], "no_qualifying_setups")
+        self.assertEqual(out["coverage"]["usable"], 1)
 
     def test_closed_market_is_refused_without_writes(self):
         out = self.run_scan(self.write_bars(self.breakout_bars()), now="2026-12-14 17:00")
@@ -93,6 +105,48 @@ class PaperLoop(unittest.TestCase):
                            capture_output=True, text=True, env=self.env)
         self.assertIn("passed", r.stdout)
         self.assertNotIn("BLOCK #", r.stdout)
+
+    def test_entry_window_starts_at_0945_from_saved_rules(self):
+        out = self.run_scan(self.write_bars(self.breakout_bars()), now="2026-12-14 09:40")
+        self.assertEqual(out["status"], "outside_entry_window")
+
+    def test_entry_window_closes_at_1530(self):
+        out = self.run_scan(self.write_bars(self.breakout_bars()), now="2026-12-14 15:30")
+        self.assertEqual(out["status"], "outside_entry_window")
+
+    def test_batches_are_merged_and_coverage_reported(self):
+        amd = self.breakout_bars()["data"]["bars"]["AMD"]
+        b1 = self.write_bars({"data": {"bars": {"AMD": amd}, "next_page_token": None}})
+        p2 = os.path.join(self.root, "b2.json")
+        with open(p2, "w") as f:
+            json.dump({"data": {"bars": {"KO": [], "MSFT": None}, "next_page_token": None}}, f)
+        out = self.run_scan([b1, p2])
+        self.assertEqual(out["proposed"], 1)
+        self.assertEqual(out["coverage"]["expected"], 20)
+        self.assertIn("KO", out["coverage"]["missing"])
+        self.assertEqual(out["status"], "partial")
+
+    def test_pagination_not_exhausted_rejects_that_batch(self):
+        data = self.breakout_bars()
+        data["data"]["next_page_token"] = "more-pages"
+        out = self.run_scan(self.write_bars(data))
+        self.assertEqual(out["proposed"], 0)
+        self.assertIn("AMD", out["coverage"]["rejected"])
+        self.assertIn("pagination", out["coverage"]["rejected"]["AMD"])
+
+    def test_stale_bars_are_rejected(self):
+        old = {"data": {"bars": {"AMD": flat_then(bar("2026-12-14T14:05:00Z", 25.1, 25.45, 25.2, 25.4, 3000))}}}
+        out = self.run_scan(self.write_bars(old))
+        self.assertEqual(out["proposed"], 0)
+        self.assertIn("stale", out["coverage"]["rejected"]["AMD"])
+
+    def test_full_coverage_is_status_ok(self):
+        bars = {sym: flat_then(bar("2026-12-14T15:05:00Z", 25, 25.1, 24.95, 25.0, 1000))
+                for sym in ["AMD", "AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "AVGO", "NFLX",
+                            "JPM", "BAC", "WMT", "KO", "PEP", "XOM", "CVX", "DIS", "INTC", "ORCL"]}
+        out = self.run_scan(self.write_bars({"data": {"bars": bars}}))
+        self.assertEqual(out["status"], "ok")
+        self.assertEqual(out["coverage"]["missing"], [])
 
     def test_script_has_no_broker_or_network_calls(self):
         src = open(SCRIPT).read()
