@@ -111,6 +111,20 @@ def build_request(o):
             "client_order_id": client_id(o)}
 
 
+def add_position(state, o, fill):
+    """Reserve exposure from what actually filled, at the fill price. A rejected or unfilled
+    order reserves nothing. A partial fill counts only the filled quantity."""
+    status = str((fill or {}).get("status", ""))
+    filled = float((fill or {}).get("filled_qty") or 0)
+    if status not in ("filled", "partially_filled") or filled <= 0:
+        return None
+    price = float((fill or {}).get("filled_avg_price") or o["plan"]["entry"])
+    pos = {"symbol": o["symbol"], "exposure": round(filled * price, 2),
+           "max_loss": round(filled * o["plan"]["risk_per_share"], 2)}
+    state["positions"].append(pos)
+    return pos
+
+
 def run_check(send=None, today=None):
     """Check every proposal. With send=None nothing is sent. With a broker function,
     each order that passes is sent once, and each send is logged."""
@@ -127,8 +141,7 @@ def run_check(send=None, today=None):
         if not why and send is not None:
             fill = send(build_request(o))
             state["sent"][cid] = fill
-            state["positions"].append({"symbol": o["symbol"], "exposure": int(o["qty"]) * o["plan"]["entry"],
-                                       "max_loss": round(int(o["qty"]) * o["plan"]["risk_per_share"], 2)})
+            add_position(state, o, fill)
             log_path = P("state", "exec_log.jsonl")
             os.makedirs(os.path.dirname(log_path), exist_ok=True)
             with open(log_path, "a") as f:
@@ -154,8 +167,7 @@ def record_fill(cid, fill):
     if o is None:
         return {"recorded": False, "reason": "no proposal matches %s" % cid}
     state["sent"][cid] = fill
-    state["positions"].append({"symbol": o["symbol"], "exposure": int(o["qty"]) * o["plan"]["entry"],
-                               "max_loss": round(int(o["qty"]) * o["plan"]["risk_per_share"], 2)})
+    add_position(state, o, fill)
     save(P("state", "broker.json"), state)
     log_path = P("state", "exec_log.jsonl")
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
