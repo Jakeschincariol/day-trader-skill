@@ -67,6 +67,28 @@ class ExplicitYes(unittest.TestCase):
             self.assertFalse(self.yes(r, o, ["TSLA", "AAPL"]), r)
 
 
+    def test_a_stock_outside_the_batch_is_not_a_yes(self):
+        o = tsla()
+        for r in ("yes buy 8 AAPL", "yes 8 NVDA", "yes, $aapl", "yes $AAPL", "yes 8 BRK.B", "Yes, buy NVDA"):
+            self.assertFalse(self.yes(r, o, ["TSLA"]), r)
+        for r in ("yes", "YES!", "Yes, buy it", "YES BUY IT", "yes PLEASE", "yes 8 TSLA", "yes $TSLA",
+                  "yes 8 tsla", "Y"):
+            self.assertTrue(self.yes(r, o, ["TSLA"]), r)
+
+    def test_every_number_must_match(self):
+        o = tsla()
+        for r in ("yes 8 TSLA at 360", "yes 8 shares, 9 if it dips", "yes 8 and 100"):
+            self.assertFalse(self.yes(r, o, ["TSLA"]), r)
+        self.assertTrue(self.yes("yes 8 TSLA, target 370.04", o, ["TSLA"]))
+
+    def test_the_wrong_side_is_not_a_yes(self):
+        self.assertFalse(self.yes("yes sell 8 TSLA", tsla(), ["TSLA"]))
+        self.assertFalse(self.yes("yes short it", tsla(), ["TSLA"]))
+        sell = {"symbol": "KO", "side": "sell", "qty": "3", "type": "market", "time_in_force": "day"}
+        self.assertFalse(self.yes("yes buy 3 KO", sell))
+        self.assertTrue(self.yes("yes sell 3 KO", sell))
+
+
 class TicketShape(unittest.TestCase):
     def test_tool_input_is_the_alpaca_call(self):
         o = dict(AAPL, why="from a list")

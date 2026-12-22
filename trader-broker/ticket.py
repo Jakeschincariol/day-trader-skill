@@ -53,6 +53,13 @@ YES_WORDS = ("yes", "y")
 BATCH_WORDS = {"all", "every", "everything", "rest", "remaining", "them", "both", "batch", "each"}
 DOUBT_WORDS = {"no", "not", "dont", "don't", "wait", "cancel", "stop", "but", "maybe", "later",
                "hold", "unless", "if"}
+SIDE_WORDS = {"buy": {"buy", "buying", "bought", "long"},
+              "sell": {"sell", "selling", "sold", "short"}}
+# Words people type in capitals that are not stock symbols. A capitalised word NOT in this
+# list counts as a symbol, so an all-caps reply with an odd word is asked again: the safe side.
+PLAIN_CAPS = {"Y", "YES", "OK", "I", "A", "AN", "IT", "THE", "THIS", "THAT", "ONE", "OF", "AT", "ON",
+              "TO", "FOR", "AND", "IS", "DO", "GO", "NOW", "BUY", "SELL", "PLACE", "SEND", "ORDER",
+              "STOP", "LOSS", "TAKE", "MAX", "LIMIT", "SHARE", "USD", "ET", "NY", "AM", "PM"}
 
 
 class TicketError(Exception):
@@ -268,6 +275,20 @@ def amount_numbers(order):
     return nums
 
 
+def named_symbols(raw, batch_symbols=()):
+    """Every stock the reply seems to name: a word in capitals (AAPL, BRK.B), a cashtag ($aapl)
+    or, in any case, a symbol from this batch. Ordinary capitalised words (YES, BUY IT) are not."""
+    found = set()
+    for t in re.findall(r"(?<![\w$])[A-Za-z][A-Za-z.\-]*", raw):
+        t = t.rstrip(".-")
+        if t.isupper() and re.fullmatch(r"[A-Z]{1,5}(?:[.\-][A-Z]{1,2})?", t) and t not in PLAIN_CAPS:
+            found.add(t)
+    found |= {t.upper() for t in re.findall(r"\$([A-Za-z]{1,5}(?:[.\-][A-Za-z]{1,2})?)\b", raw)}
+    lower = set(re.findall(r"[a-z][a-z.\-]*", raw.lower()))
+    found |= {s.upper() for s in batch_symbols if s and s.lower() in lower}
+    return found
+
+
 def parse_yes(reply, order, batch_symbols=()):
     """Is this reply an explicit yes for THIS one order? Returns (ok, why)."""
     raw = (reply or "").strip()
@@ -277,23 +298,26 @@ def parse_yes(reply, order, batch_symbols=()):
         return False, "the reply is a question, not a yes"
     words = re.findall(r"[a-z']+", raw.lower())
     if not words or words[0] not in YES_WORDS:
-        return False, "only a reply that starts with \"yes\" counts (not ok, sure, go, do it)"
+        return False, "only a reply that starts with \"yes\" or \"y\" counts (not ok, sure, go, do it)"
     if BATCH_WORDS & set(words):
         return False, "a yes covers one order at a time, not a batch"
     if DOUBT_WORDS & set(words[1:]):
         return False, "the reply has a condition or a doubt in it; ask again"
     sym = str(order.get("symbol", "")).upper()
-    tokens = set(re.findall(r"[A-Z][A-Z.\-]{0,6}", raw.upper()))
-    others = {s.upper() for s in batch_symbols} - {sym}
-    named = tokens & others
+    named = named_symbols(raw, batch_symbols) - {sym}
     if named:
         return False, "the reply names %s, but this order is for %s" % (", ".join(sorted(named)), sym)
+    side = str(order.get("side", "")).lower()
+    wrong_side = SIDE_WORDS.get("sell" if side == "buy" else "buy", set()) & set(words)
+    if side in ("buy", "sell") and wrong_side:
+        return False, "the reply says %s, but this order is a %s" % (sorted(wrong_side)[0], side.upper())
     nums = [float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", raw)]
     if nums:
         want = amount_numbers(order)
-        if not any(abs(n - w) < 0.005 for n in nums for w in want):
+        off = [n for n in nums if not any(abs(n - w) < 0.005 for w in want)]
+        if off:
             return False, "the reply says %s, but this order is %s" % (
-                ", ".join(_str_num(n) for n in nums), plain(order))
+                ", ".join(_str_num(n) for n in off), plain(order))
     return True, "explicit yes for %s" % plain(order)
 
 
