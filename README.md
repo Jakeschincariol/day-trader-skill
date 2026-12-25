@@ -120,6 +120,29 @@ An example, the trade in the reel: Tesla, Monday October 19 2026, real data.
 9. **`/trader-alerts`** rings on the stop, the target and at 3:55 PM to
    flatten whatever is still open.
 
+## Indian market (NSE)
+
+An optional pack in `india/` runs the same method on NSE stocks: seven skills,
+paper trading only, with no broker connection.
+
+```bash
+cp -r day-trader-skill/india/india-* ~/.claude/skills/
+```
+
+| command | what is different from the US skill |
+| --- | --- |
+| `/india-scanner` | Nifty 500 (or every EQ-series stock) from NSE's own lists |
+| `/india-entry` | opening range 9:15 to 9:30 IST, entries until 14:45 |
+| `/india-exit` | stops and targets on NSE's price steps, flat by 15:10 |
+| `/india-timemachine` | replays 9:15 to 15:15, shows the average R after charges |
+| `/india-budget` | rupees, with brokerage, STT, stamp duty, exchange fees and GST in the max loss |
+| `/india-risk` | the same limits, NSE hours and holidays, plus `paper.py` to log paper trades |
+| `/india-alerts` | NSE quotes and clock, 2026 and 2027 holidays |
+
+They use an `india-trader/` folder, so US and Indian files never mix. Charges
+default to Zerodha's published intraday rates and can be changed in the config.
+Not covered: news, results, short selling, futures and options.
+
 ## The tools
 
 All standard-library Python. The data tools read public endpoints and are
@@ -210,6 +233,7 @@ trader-broker/      SKILL.md, ticket.py, claude_desktop_config.example.json
 trader-alerts/      SKILL.md, alerts.py, alerts.example.json
 trader-analyst/     SKILL.md, facts.py, metrics.example.json
 trader-pelosi/      SKILL.md, ptr.py
+india/              seven optional skills for NSE stocks
 tests/              unittest suite + offline fixtures
 ```
 
