@@ -31,16 +31,17 @@ so each PTR alerts once. Offline: --offline FILE reads a saved <YEAR>FD.zip
 (or the .xml inside it) instead of the network. The tests use it.
 """
 
-import argparse
-import datetime as _dt
-import io
 import json
 import os
 import re
 import shutil
+
+import argparse
+import datetime as _dt
+import io
 import subprocess
-import sys
 import urllib.error
+import sys
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
