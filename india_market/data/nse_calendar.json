@@ -1,0 +1,74 @@
+{
+  "schema": 1,
+  "exchange": "NSE",
+  "notes": [
+    "Times are IST (UTC+05:30, no daylight saving).",
+    "THIS FILE IS PARTIAL ON PURPOSE. Dates outside 'coverage' are reported as unknown and the paper ledger refuses to trade on them.",
+    "To add a year: copy the weekday holidays from NSE's annual trading-holiday circular into 'holidays', list any special sessions, then add a coverage range for that year.",
+    "Session boundaries are configuration, not constants: NSE changed closing/post-close sessions in December 2026 and sources disagreed on details. Closing-auction and post-close sessions are NOT modelled; only the continuous session is tradable here.",
+    "The Diwali Muhurat session of Sunday 8 Nov 2026 (reported as 14:20 to 15:30) was removed: it falls outside the confirmed coverage range, and this file may not contain claims about dates it has not confirmed. Re-add it only together with a confirmed coverage range for that date.",
+    "Rule enforced on load: every holiday and every special session must lie inside a coverage range."
+  ],
+  "regular_session": {
+    "open": "09:15",
+    "close": "15:30"
+  },
+  "pre_open": {
+    "open": "09:00",
+    "order_entry_close": "09:08",
+    "close": "09:15"
+  },
+  "coverage": [
+    {
+      "from": "2026-11-18",
+      "to": "2026-12-31",
+      "confidence": "secondary-source",
+      "source": "Third-party holiday summary dated 18 Nov 2026 listing Guru Nanak Jayanti (24 Nov) and Christmas (25 Dec) as the only weekday holidays remaining in 2026. Confirm against NSE's 2026 holiday circular (NSE/CMTR/71775)."
+    },
+    {
+      "from": "2027-01-01",
+      "to": "2027-12-31",
+      "confidence": "official-circular-text-extraction",
+      "source": "NSE Capital Market circular NSE/CMTR/78111 (Circular 173/2026), dated 22 Dec 2026, https://nsearchives.nseindia.com/content/circulars/CMTR78111.pdf",
+      "circular_number": "NSE/CMTR/78111",
+      "circular_serial": "173/2026",
+      "publication_date": "2026-12-22",
+      "source_url": "https://nsearchives.nseindia.com/content/circulars/CMTR78111.pdf",
+      "segment": "Capital Market",
+      "verification_status": "Dates read from the official URL through a web text-extraction tool and matched against two news reports. The original PDF has not been visually checked by a human."
+    }
+  ],
+  "holidays": {
+    "2026-11-24": "Guru Nanak Jayanti",
+    "2026-12-25": "Christmas",
+    "2027-01-26": "Republic Day",
+    "2027-03-10": "Id-Ul-Fitr",
+    "2027-03-22": "Holi",
+    "2027-03-26": "Good Friday",
+    "2027-04-14": "Dr. Baba Saheb Ambedkar Jayanti",
+    "2027-04-15": "Shri Ram Navami",
+    "2027-04-19": "Shri Mahavir Jayanti",
+    "2027-05-17": "Bakri Id",
+    "2027-06-16": "Muharram",
+    "2027-10-29": "Diwali Laxmi Pujan; Muhurat Trading date, timings not yet notified"
+  },
+  "weekend_holidays": {
+    "2027-03-06": "Mahashivratri",
+    "2027-05-01": "Maharashtra Day",
+    "2027-08-15": "Independence Day",
+    "2027-09-04": "Ganesh Chaturthi",
+    "2027-10-02": "Mahatma Gandhi Jayanti",
+    "2027-10-09": "Dussehra",
+    "2027-10-30": "Diwali-Balipratipada",
+    "2027-11-14": "Prakash Gurpurb Sri Guru Nanak Dev",
+    "2027-12-25": "Christmas"
+  },
+  "muhurat_trading": {
+    "2027-10-29": {
+      "status": "timings-not-notified",
+      "circular_number": "NSE/CMTR/78111",
+      "note": "NSE will notify timings separately. Until a special_sessions entry with notified timings is added, this date is treated as closed."
+    }
+  },
+  "special_sessions": []
+}

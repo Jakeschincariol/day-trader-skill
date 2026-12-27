@@ -15,6 +15,7 @@ ABOUT = ("11 Claude skills for day trading: scan thousands of charts, track brea
 ORDER_PATH = ["trader-scanner", "trader-entry", "trader-exit", "trader-timemachine", "trader-budget",
               "trader-pelosi", "trader-risk", "trader-broker", "trader-alerts"]
 V1_ONLY = ["trader-copycat", "trader-screener", "trader-tax", "trader-rebalance"]
+INDIA_SKILLS = ["trader-budget-india", "trader-risk-india"]
 
 
 def frontmatter(path):
@@ -33,14 +34,15 @@ def every_text_file():
 
 
 class Repo(unittest.TestCase):
-    def test_eleven_skill_folders_at_the_root(self):
+    def test_original_and_india_skill_folders_at_the_root(self):
         found = sorted(d for d in os.listdir(ROOT)
                        if os.path.isfile(os.path.join(ROOT, d, "SKILL.md")))
-        self.assertEqual(found, sorted(SKILLS))
+        self.assertEqual(found, sorted(SKILLS + INDIA_SKILLS))
 
     def test_root_matches_the_reel(self):
         root = sorted(d for d in os.listdir(ROOT) if not d.startswith(".git"))
-        self.assertEqual(root, sorted([".claude-plugin", "LICENSE", "README.md", "tests"] + SKILLS))
+        self.assertEqual(root, sorted([".claude-plugin", "LICENSE", "README.md", "tests", "india_market"] +
+                                       SKILLS + INDIA_SKILLS))
 
     def test_frontmatter_name_and_description(self):
         for s in SKILLS:
@@ -127,6 +129,23 @@ class Repo(unittest.TestCase):
         self.assertIs(cfg["require_stop"], True)
         self.assertIs(cfg.get("allow_short", False), False)
         self.assertIs(cfg.get("allow_margin", False), False)
+
+    def test_india_skill_frontmatter_names(self):
+        for skill in INDIA_SKILLS:
+            fm, text = frontmatter(os.path.join(ROOT, skill, "SKILL.md"))
+            self.assertIn("name: %s\n" % skill, fm + "\n", skill)
+            self.assertRegex(fm, r"description: ", skill)
+            self.assertGreater(len(text.splitlines()), 40, skill)
+
+    def test_india_example_config_has_the_limits_and_no_switches(self):
+        with open(os.path.join(ROOT, "trader-budget-india", "config.india.example.json"), encoding="utf-8") as fh:
+            cfg = json.load(fh)
+        for k in ("max_loss_per_trade_inr", "max_daily_loss_inr", "max_trades_per_day",
+                  "min_reward_risk", "require_stop", "no_entries_after", "flat_by"):
+            self.assertIn(k, cfg, k)
+        self.assertIs(cfg["require_stop"], True)
+        for k in cfg:
+            self.assertNotRegex(k, r"(?i)paper|live|margin|short|option|futur|leverage|broker|key|token", k)
 
     def test_paper_trading_is_the_default(self):
         with open(os.path.join(ROOT, "trader-budget", "config.example.json")) as fh:

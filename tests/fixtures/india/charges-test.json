@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "verified": false,
+  "as_of": "2026-12-17",
+  "notes": [
+    "Frozen copy of the rates used by the hand-calculated tests. Do not edit to match code; edit the tests' arithmetic instead."
+  ],
+  "brokerage": {
+    "pct": "0.1",
+    "cap": "20",
+    "min": "5"
+  },
+  "stt": {
+    "intraday_sell_pct": "0.025",
+    "delivery_buy_pct": "0.1",
+    "delivery_sell_pct": "0.1"
+  },
+  "exchange_txn_pct": "0.00307",
+  "sebi_pct": "0.0001",
+  "stamp": {
+    "intraday_buy_pct": "0.003",
+    "delivery_buy_pct": "0.015"
+  },
+  "gst_pct": "18",
+  "dp_sell_flat": "20.00",
+  "auto_square_off_fee": "50.00"
+}

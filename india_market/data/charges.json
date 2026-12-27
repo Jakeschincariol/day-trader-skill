@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "verified": false,
+  "as_of": "2026-12-17",
+  "notes": [
+    "RATES ARE UNVERIFIED. They come from third-party summaries of Groww's published pricing and the statutory schedule, and the summaries disagree in places. Check them against Groww's pricing page and your contract notes, then edit this file.",
+    "All percentages are in percent (0.1 means 0.1%). Money is in rupees. Each component is rounded half-up to the paisa.",
+    "Brokerage is per executed order: the lower of the cap or the percentage, but never below the minimum.",
+    "STT is kept to the paisa. Real contract notes may round STT to the nearest rupee, which would lower costs on very small trades; not rounding is the conservative choice here.",
+    "dp_sell_flat is the depository charge on delivery sells, once per stock per day, with GST. Sources quote different totals; ₹20 before GST is a cautious middle value. Any small-debit waiver is ignored, which slightly overstates cost.",
+    "GST applies to brokerage, exchange charges, SEBI fee, the depository charge and the auto square-off fee. It does not apply to STT or stamp duty.",
+    "INTRADAY here means a same-day, fully cash-funded trade costed with intraday rates. DELIVERY means held beyond the session. No leverage is ever modelled."
+  ],
+  "brokerage": { "pct": "0.1", "cap": "20", "min": "5" },
+  "stt": { "intraday_sell_pct": "0.025", "delivery_buy_pct": "0.1", "delivery_sell_pct": "0.1" },
+  "exchange_txn_pct": "0.00307",
+  "sebi_pct": "0.0001",
+  "stamp": { "intraday_buy_pct": "0.003", "delivery_buy_pct": "0.015" },
+  "gst_pct": "18",
+  "dp_sell_flat": "20.00",
+  "auto_square_off_fee": "50.00"
+}

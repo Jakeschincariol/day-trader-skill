@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "sample": false,
+  "as_of": "2030-03-03",
+  "source": "SYNTHETIC TEST FIXTURE: not real market data",
+  "instruments": [
+    {
+      "symbol": "RELIANCE",
+      "name": "Test Reliance",
+      "series": "EQ",
+      "tick_size": "0.05"
+    },
+    {
+      "symbol": "TCS",
+      "name": "Test TCS",
+      "series": "EQ",
+      "tick_size": "0.05"
+    },
+    {
+      "symbol": "M&M",
+      "name": "Test M and M",
+      "series": "EQ",
+      "tick_size": "0.05"
+    },
+    {
+      "symbol": "BAJAJ-AUTO",
+      "name": "Test Bajaj",
+      "series": "EQ",
+      "tick_size": "0.05"
+    },
+    {
+      "symbol": "PENNYONE",
+      "name": "Test one-paisa tick",
+      "series": "EQ",
+      "tick_size": "0.01"
+    },
+    {
+      "symbol": "TESTBE",
+      "name": "Test trade-for-trade",
+      "series": "BE",
+      "tick_size": "0.05"
+    },
+    {
+      "symbol": "TESTASM",
+      "name": "Test surveillance",
+      "series": "EQ",
+      "tick_size": "0.05",
+      "surveillance": "ASM-2"
+    }
+  ],
+  "verified": true,
+  "verified_by": "test suite (synthetic)"
+}

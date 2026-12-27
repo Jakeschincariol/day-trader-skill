@@ -1,0 +1,81 @@
+{
+  "WARNING": "SAMPLE DATA, NOT VERIFIED. Hand-written, never checked against NSE or a broker. The paper ledger, trader-risk and trader-budget refuse to use this file. Changing its flags or labels does not make it usable. No real NSE source is enabled yet; see README.",
+  "schema": 1,
+  "sample": true,
+  "verified": false,
+  "as_of": "2026-12-17",
+  "source": "NONE: hand-written sample for development only",
+  "verified_by": "",
+  "instruments": [
+    {
+      "symbol": "RELIANCE",
+      "name": "[SAMPLE] Reliance Industries Ltd",
+      "series": "EQ",
+      "tick_size": "0.05",
+      "verified": false
+    },
+    {
+      "symbol": "TCS",
+      "name": "[SAMPLE] Tata Consultancy Services Ltd",
+      "series": "EQ",
+      "tick_size": "0.05",
+      "verified": false
+    },
+    {
+      "symbol": "INFY",
+      "name": "[SAMPLE] Infosys Ltd",
+      "series": "EQ",
+      "tick_size": "0.05",
+      "verified": false
+    },
+    {
+      "symbol": "HDFCBANK",
+      "name": "[SAMPLE] HDFC Bank Ltd",
+      "series": "EQ",
+      "tick_size": "0.05",
+      "verified": false
+    },
+    {
+      "symbol": "ICICIBANK",
+      "name": "[SAMPLE] ICICI Bank Ltd",
+      "series": "EQ",
+      "tick_size": "0.05",
+      "verified": false
+    },
+    {
+      "symbol": "SBIN",
+      "name": "[SAMPLE] State Bank of India",
+      "series": "EQ",
+      "tick_size": "0.05",
+      "verified": false
+    },
+    {
+      "symbol": "ITC",
+      "name": "[SAMPLE] ITC Ltd",
+      "series": "EQ",
+      "tick_size": "0.05",
+      "verified": false
+    },
+    {
+      "symbol": "WIPRO",
+      "name": "[SAMPLE] Wipro Ltd",
+      "series": "EQ",
+      "tick_size": "0.05",
+      "verified": false
+    },
+    {
+      "symbol": "AXISBANK",
+      "name": "[SAMPLE] Axis Bank Ltd",
+      "series": "EQ",
+      "tick_size": "0.05",
+      "verified": false
+    },
+    {
+      "symbol": "NTPC",
+      "name": "[SAMPLE] NTPC Ltd",
+      "series": "EQ",
+      "tick_size": "0.05",
+      "verified": false
+    }
+  ]
+}

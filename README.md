@@ -1,5 +1,20 @@
 # The Day Trader skill
 
+## India portfolio demo addition
+
+This repository builds on **Jakeschincariol’s original Day Trader project**. The India-specific addition is a separate, deterministic paper-trading demo that illustrates a risk-blocked entry, a winning round trip and a losing round trip using fictional instruments.
+
+Run it from the repository root with Python 3:
+
+```bash
+python3 -m india_market demo
+```
+
+Tested on Linux. On Windows, run it inside WSL (native Windows is
+not supported).
+
+The demo is limited to fictional symbols; it does not use real NSE symbols, NSE market data, live quotes or broker orders. Charges are unverified estimates. It contains no trading strategy and demonstrates no proven or expected profit. The existing MIT licence is retained; see [LICENSE](LICENSE).
+
 11 Claude skills for day trading: scan thousands of charts, track breaking news, time every entry and exit, and replay every outcome before you risk a dollar.
 
 Free, MIT, no signup, no API key. The tools are plain Python that read free

@@ -1,0 +1,77 @@
+{
+ "excluded": {
+  "TESTASM": "under surveillance or restriction",
+  "TESTBE": "series is not EQ",
+  "TESTETF": "not an ordinary equity share"
+ },
+ "imported_at": "2030-03-02T18:05:00+05:30",
+ "instruments": [
+  {
+   "isin": "ZZ0000000040",
+   "lot_size": 1,
+   "name": "Synthetic BAJAJ-AUTO",
+   "series": "EQ",
+   "symbol": "BAJAJ-AUTO",
+   "tick_size": "0.05"
+  },
+  {
+   "isin": "ZZ0000000032",
+   "lot_size": 1,
+   "name": "Synthetic M&M",
+   "series": "EQ",
+   "symbol": "M&M",
+   "tick_size": "0.05"
+  },
+  {
+   "isin": "ZZ0000000057",
+   "lot_size": 1,
+   "name": "Synthetic PENNYONE",
+   "series": "EQ",
+   "symbol": "PENNYONE",
+   "tick_size": "0.01"
+  },
+  {
+   "isin": "ZZ0000000016",
+   "lot_size": 1,
+   "name": "Synthetic RELIANCE",
+   "series": "EQ",
+   "symbol": "RELIANCE",
+   "tick_size": "0.05"
+  },
+  {
+   "isin": "ZZ0000000024",
+   "lot_size": 1,
+   "name": "Synthetic TCS",
+   "series": "EQ",
+   "symbol": "TCS",
+   "tick_size": "0.05"
+  }
+ ],
+ "parser": "synthetic-v1",
+ "schema": 2,
+ "source_type": "synthetic",
+ "sources": {
+  "calendar": {
+   "bytes": 851,
+   "file": "84d823b232b6daf478646afdc0bfc486e0c4a6df05655e8b8b310652807e70fd.dat",
+   "retrieved_at": "2030-03-02T18:00:00+05:30",
+   "sha256": "84d823b232b6daf478646afdc0bfc486e0c4a6df05655e8b8b310652807e70fd",
+   "source_url": "local calendar file"
+  },
+  "securities": {
+   "bytes": 794,
+   "file": "4295d311c77be3168c58c58890edec4ce6c358aba06f16257f795e30fb7edb4e.dat",
+   "retrieved_at": "2030-03-02T18:00:00+05:30",
+   "sha256": "4295d311c77be3168c58c58890edec4ce6c358aba06f16257f795e30fb7edb4e",
+   "source_url": "synthetic://securities"
+  },
+  "surveillance": {
+   "bytes": 295,
+   "file": "e7066de51d7adeaccccfbac150f3aab0cbcc44dfc18f872a0795540c7dfdd1da.dat",
+   "retrieved_at": "2030-03-02T18:00:00+05:30",
+   "sha256": "e7066de51d7adeaccccfbac150f3aab0cbcc44dfc18f872a0795540c7dfdd1da",
+   "source_url": "synthetic://surveillance"
+  }
+ },
+ "valid_session": "2030-03-05"
+}

@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "exchange": "NSE",
+  "notes": ["Synthetic year 2030 so no test depends on a real holiday list or on today's date."],
+  "regular_session": { "open": "09:15", "close": "15:30" },
+  "pre_open": { "open": "09:00", "order_entry_close": "09:08", "close": "09:15" },
+  "coverage": [ { "from": "2030-01-01", "to": "2030-12-31", "confidence": "test", "source": "fixture" } ],
+  "holidays": {
+    "2030-03-04": "Test weekday holiday (Monday)",
+    "2030-11-04": "Test Diwali holiday (Monday)"
+  },
+  "special_sessions": [
+    { "date": "2030-03-02", "open": "10:00", "close": "11:00", "name": "Test Saturday special session" },
+    { "date": "2030-11-03", "open": "18:15", "close": "19:15", "name": "Test Sunday evening session" },
+    { "date": "2030-11-04", "open": "18:15", "close": "19:15", "name": "Test holiday evening session" }
+  ]
+}
