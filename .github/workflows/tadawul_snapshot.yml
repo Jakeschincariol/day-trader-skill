@@ -1,0 +1,46 @@
+name: Update Tadawul Snapshot
+
+on:
+  schedule:
+    - cron: '0 7 * * 0,1,2,3,4' # Sun-Thu at 07:00 UTC (10:00 AST)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install requests
+        run: python -m pip install requests
+
+      - name: Sync latest changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull --rebase origin main
+
+      - name: Fetch Tadawul quotes from Yahoo Finance
+        run: python fetch_tadawul.py
+
+      - name: Commit updated JSON snapshot
+        run: |
+          git add tadawul_snapshot.json
+          if git diff --staged --quiet; then
+            echo "No snapshot changes to commit."
+            exit 0
+          fi
+          git commit -m "Update Tadawul Yahoo Finance snapshot"
+          git pull --rebase origin main
+          git push origin main
