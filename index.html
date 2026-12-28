@@ -15,7 +15,6 @@
       --border: #334155;
     }
     * { box-sizing: border-box; }
-  fetch("./tadawul_snapshot.json")
     body {
       margin: 0;
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
@@ -83,25 +82,7 @@
       color: var(--text);
       font-size: 0.95rem;
     }
-    .rr-badge {
-      color: var(--warn);
-      font-weight: 700;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      background: var(--card);
-      border-radius: 12px;
-      overflow: hidden;
-      border: 1px solid var(--border);
-    }
-    th, td {
-      padding: 12px 14px;
-      text-align: left;
-      border-bottom: 1px solid var(--border);
-      font-size: 0.9rem;
-    }
-    th { color: var(--muted); background: #162032; }
+    .rr-badge { color: var(--warn); font-weight: 700; }
     code {
       background: #0f172a;
       padding: 2px 6px;
@@ -115,24 +96,37 @@
   <div class="container">
     <h1>Tadawul Day-Trader Skill Hub</h1>
     <p class="subtitle">
-      Saudi Exchange (TASI / Sun–Thu) planning, risk-reward, &amp; position-sizing helper for <code>day-trader-skill</code>.
+      Saudi Exchange (TASI / Sun–Thu) watchlist, entry/exit levels, &amp; position sizer for <code>day-trader-skill</code>.
     </p>
 
     <div class="grid">
       <div class="card">
-        <h2>SAR Risk, Target &amp; Share Sizer</h2>
-        <label for="ticker">Tadawul Ticker</label>
+        <h2>SAR Risk, Entry &amp; Exit Sizer</h2>
+        <label for="ticker">Tadawul Ticker (23 Watchlist Stocks)</label>
         <select id="ticker">
-          <option value="2222 - Saudi Aramco">2222 - Saudi Aramco (Energy)</option>
-          <option value="1180 - Al Rajhi Bank">1180 - Al Rajhi Bank (Banks)</option>
-          <option value="2010 - SABIC">2010 - SABIC (Materials)</option>
-          <option value="7010 - stc" selected>7010 - stc (Telecom)</option>
-          <option value="1120 - Alinma Bank">1120 - Alinma Bank (Banks)</option>
-          <option value="1150 - Alinma / Saudi Awwal (SAB)">1150 - Saudi Awwal Bank / SAB (Banks)</option>
-          <option value="2380 - Petro Rabigh">2380 - Petro Rabigh (Energy)</option>
-          <option value="4030 - Bahri">4030 - Bahri (Transportation)</option>
-          <option value="4190 - Jarir Marketing">4190 - Jarir Marketing (Consumer Discretionary)</option>
-          <option value="6010 - Dar Al Arkan">6010 - Dar Al Arkan (Real Estate)</option>
+          <option value="4020">4020.SR - Saudi Real Estate Company</option>
+          <option value="2223">2223.SR - Saudi Aramco Base Oil Company - Luberef</option>
+          <option value="2190">2190.SR - Sustained Infrastructure Holding Company</option>
+          <option value="8200">8200.SR - Saudi Reinsurance Company</option>
+          <option value="1834">1834.SR - Saudi Manpower Solutions Company</option>
+          <option value="2080">2080.SR - National Gas and Industrialization Company</option>
+          <option value="1831">1831.SR - Maharah for Human Resources Company</option>
+          <option value="2320">2320.SR - Al-Babtain Power and Telecommunications Company</option>
+          <option value="2300">2300.SR - Saudi Paper Manufacturing Company</option>
+          <option value="2040">2040.SR - Saudi Ceramic Company</option>
+          <option value="3004">3004.SR - Northern Region Cement Company</option>
+          <option value="2150">2150.SR - The National Company for Glass Industries</option>
+          <option value="6016">6016.SR - Shatirah House Restaurant Co.</option>
+          <option value="1301">1301.SR - United Wire Factories Company</option>
+          <option value="4162">4162.SR - Almunajem Foods Company</option>
+          <option value="4030">4030.SR - The National Shipping Company of Saudi Arabia</option>
+          <option value="1833">1833.SR - Almawarid Manpower Company</option>
+          <option value="9541">9541.SR - Academy of Learning Company</option>
+          <option value="2370">2370.SR - Middle East Specialized Cables Company</option>
+          <option value="1304">1304.SR - Al Yamamah Steel Industries Company</option>
+          <option value="2110">2110.SR - Saudi Cable Company</option>
+          <option value="4009">4009.SR - Middle East Healthcare Company</option>
+          <option value="9522">9522.SR - Alhasoob Co.</option>
         </select>
 
         <div class="form-row">
@@ -142,22 +136,22 @@
           </div>
           <div>
             <label for="entryPrice">Planned Entry (SAR)</label>
-            <input id="entryPrice" type="number" value="28.50" min="0.01" step="0.05" />
+            <input id="entryPrice" type="number" value="13.80" min="0.01" step="0.01" />
           </div>
         </div>
 
         <div class="form-row">
           <div>
             <label for="stopPrice">Stop Loss (SAR)</label>
-            <input id="stopPrice" type="number" value="28.00" min="0.01" step="0.05" />
+            <input id="stopPrice" type="number" value="13.66" min="0.01" step="0.01" />
           </div>
           <div>
             <label for="targetPrice">Target Price (SAR)</label>
-            <input id="targetPrice" type="number" value="29.50" min="0.01" step="0.05" />
+            <input id="targetPrice" type="number" value="14.08" min="0.01" step="0.01" />
           </div>
         </div>
 
-        <div class="result" id="calcOutput">Shares: 1,000 | Risk/Share: 0.50 SAR | R:R 1 : 2.00</div>
+        <div class="result" id="calcOutput">Shares: 3,571 | Risk/Share: 0.14 SAR | Total Risk: 499.94 SAR | R:R 1 : 2.00</div>
 
         <div class="metrics">
           <div class="metric-box">
@@ -166,7 +160,7 @@
           </div>
           <div class="metric-box">
             <span>Reward / Share</span>
-            <strong id="rewardPerShare">1.00 SAR</strong>
+            <strong id="rewardPerShare">0.28 SAR</strong>
           </div>
           <div class="metric-box">
             <span>Est. Gross Profit</span>
@@ -174,60 +168,28 @@
           </div>
           <div class="metric-box">
             <span>Position Value</span>
-            <strong id="posValue">28,500.00 SAR</strong>
+            <strong id="posValue">49,279.80 SAR</strong>
           </div>
         </div>
       </div>
 
       <div class="card">
-        <h2>Tadawul Adaptation Checklist</h2>
-        <p>
-          The base skills target US equities (<code>TSLA</code>, Yahoo Finance, SEC EDGAR, Alpaca). For Tadawul:
+        <h2>Snapshot &amp; Workflow Status</h2>
+        <p id="snapshotStatus" style="color: var(--muted); margin-top: 0;">
+          Waiting for <code>tadawul_snapshot.json</code> (generated by <code>fetch_tadawul.py</code> via GitHub Actions).
         </p>
-        <p>1. Use Saudi session hours (Sun–Thu, AST / UTC+3) and verify broker rules.</p>
-        <p>2. Define entry, stop loss, and target before sizing—aim for a clear risk-reward ratio that fits your setup.</p>
-        <p>3. Connect a Tadawul data API (such as SAHMK or Tasilab) via a backend/Action rather than browser scraping, and confirm order tickets manually.</p>
+        <p>1. Selecting a ticker loads its latest price from <code>tadawul_snapshot.json</code> into <strong>Planned Entry</strong> and sets default <strong>Stop Loss (-1%)</strong> and <strong>Target (+2%)</strong>.</p>
+        <p>2. Adjust any price manually to test your own breakout, support, or target level before placing an order.</p>
       </div>
     </div>
 
-    <table>
-      <thead>
-        <tr>
-          <th>Skill</th>
-          <th>Role in Workflow</th>
-          <th>Tadawul Note</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td><code>/trader-scanner</code></td>
-          <td>Chart Scanner</td>
-          <td>Swap US universe/Yahoo feed for Tadawul tickers &amp; bars</td>
-        </tr>
-        <tr>
-          <td><code>/trader-entry</code> &amp; <code>/trader-exit</code></td>
-          <td>Entry Timer &amp; Exit Planner</td>
-          <td>Set entry trigger, stop loss, and target before sizing</td>
-        </tr>
-        <tr>
-          <td><code>/trader-budget</code> &amp; <code>/trader-risk</code></td>
-          <td>Budget &amp; Risk Limits</td>
-          <td>Enforce SAR max loss per trade, R:R discipline, and daily loss caps</td>
-        </tr>
-        <tr>
-          <td><code>/trader-alerts</code> &amp; <code>/trader-broker</code></td>
-          <td>Price Alerts &amp; Order Ticket</td>
-          <td>Confirm tickets manually; avoid unattended live execution</td>
-        </tr>
-      </tbody>
-    </table>
-
     <p class="note">
-      Informational planning tool only—not financial or investment advice. Market data requires a configured API source.
+      Informational planning tool only—not financial or investment advice. Exit levels shown are rule-based examples (-1% stop / +2% target), not exchange recommendations.
     </p>
   </div>
 
   <script>
+    const tickerEl = document.getElementById("ticker");
     const maxLossEl = document.getElementById("maxLoss");
     const entryEl = document.getElementById("entryPrice");
     const stopEl = document.getElementById("stopPrice");
@@ -237,6 +199,15 @@
     const rewardShareEl = document.getElementById("rewardPerShare");
     const profitEl = document.getElementById("estProfit");
     const posValueEl = document.getElementById("posValue");
+    const statusEl = document.getElementById("snapshotStatus");
+
+    let quotesBySymbol = {};
+
+    function applyLevelsFromEntry(entry) {
+      if (!(entry > 0)) return;
+      stopEl.value = (entry * 0.99).toFixed(2);
+      targetEl.value = (entry * 1.02).toFixed(2);
+    }
 
     function updateSize() {
       const maxLoss = parseFloat(maxLossEl.value) || 0;
@@ -271,10 +242,42 @@
       posValueEl.textContent = `${positionValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} SAR`;
     }
 
+    function syncSelectedTicker(recalcExits = true) {
+      const q = quotesBySymbol[tickerEl.value];
+      if (q && typeof q.price === "number" && q.price > 0) {
+        entryEl.value = q.price.toFixed(2);
+        if (recalcExits) {
+          stopEl.value = typeof q.stop_loss === "number" ? q.stop_loss.toFixed(2) : (q.price * 0.99).toFixed(2);
+          targetEl.value = typeof q.target_price === "number" ? q.target_price.toFixed(2) : (q.price * 1.02).toFixed(2);
+        }
+      }
+      updateSize();
+    }
+
+    async function loadSnapshot() {
+      try {
+        const res = await fetch("./tadawul_snapshot.json", { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const quotes = Array.isArray(data.quotes) ? data.quotes : [];
+        quotesBySymbol = {};
+        quotes.forEach((q) => {
+          if (q && q.symbol) quotesBySymbol[String(q.symbol)] = q;
+        });
+        statusEl.textContent = `Loaded ${quotes.length} quotes from ${data.source || "snapshot"} (${data.updated_at_utc || "latest"}).`;
+        syncSelectedTicker(true);
+      } catch (err) {
+        statusEl.textContent = "Using baseline prices until tadawul_snapshot.json is generated by GitHub Actions.";
+        updateSize();
+      }
+    }
+
+    tickerEl.addEventListener("change", () => syncSelectedTicker(true));
     [maxLossEl, entryEl, stopEl, targetEl].forEach((el) => {
       el.addEventListener("input", updateSize);
     });
-    updateSize();
+
+    loadSnapshot();
   </script>
 </body>
 </html>
