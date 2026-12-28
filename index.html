@@ -11,6 +11,7 @@
       --text: #f8fafc;
       --muted: #94a3b8;
       --accent: #10b981;
+      --warn: #f59e0b;
       --border: #334155;
     }
     * { box-sizing: border-box; }
@@ -22,12 +23,12 @@
       line-height: 1.5;
       padding: 24px;
     }
-    .container { max-width: 960px; margin: 0 auto; }
+    .container { max-width: 980px; margin: 0 auto; }
     h1 { margin: 0 0 8px; font-size: 1.75rem; }
     .subtitle { color: var(--muted); margin: 0 0 24px; }
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
       gap: 16px;
       margin-bottom: 24px;
     }
@@ -38,6 +39,11 @@
       padding: 18px;
     }
     .card h2 { margin: 0 0 12px; font-size: 1.1rem; }
+    .form-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 10px;
+    }
     label { display: block; font-size: 0.85rem; color: var(--muted); margin-top: 10px; }
     input, select {
       width: 100%;
@@ -55,6 +61,30 @@
       background: #064e3b;
       color: #ecfdf5;
       font-weight: 600;
+      font-size: 0.92rem;
+    }
+    .metrics {
+      margin-top: 10px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .metric-box {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .metric-box strong {
+      display: block;
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    .rr-badge {
+      color: var(--warn);
+      font-weight: 700;
     }
     table {
       width: 100%;
@@ -84,30 +114,68 @@
   <div class="container">
     <h1>Tadawul Day-Trader Skill Hub</h1>
     <p class="subtitle">
-      Saudi Exchange (TASI / Sun–Thu) planning &amp; position-sizing helper for <code>day-trader-skill</code>.
+      Saudi Exchange (TASI / Sun–Thu) planning, risk-reward, &amp; position-sizing helper for <code>day-trader-skill</code>.
     </p>
 
     <div class="grid">
       <div class="card">
-        <h2>SAR Risk &amp; Share Sizer</h2>
+        <h2>SAR Risk, Target &amp; Share Sizer</h2>
         <label for="ticker">Tadawul Ticker</label>
         <select id="ticker">
-          <option value="2222 - Saudi Aramco">2222 - Saudi Aramco</option>
-          <option value="1180 - Al Rajhi Bank">1180 - Al Rajhi Bank</option>
-          <option value="2010 - SABIC">2010 - SABIC</option>
-          <option value="7010 - stc">7010 - stc</option>
+          <option value="2222 - Saudi Aramco">2222 - Saudi Aramco (Energy)</option>
+          <option value="1180 - Al Rajhi Bank">1180 - Al Rajhi Bank (Banks)</option>
+          <option value="2010 - SABIC">2010 - SABIC (Materials)</option>
+          <option value="7010 - stc" selected>7010 - stc (Telecom)</option>
+          <option value="1120 - Alinma Bank">1120 - Alinma Bank (Banks)</option>
+          <option value="1150 - Alinma / Saudi Awwal (SAB)">1150 - Saudi Awwal Bank / SAB (Banks)</option>
+          <option value="2380 - Petro Rabigh">2380 - Petro Rabigh (Energy)</option>
+          <option value="4030 - Bahri">4030 - Bahri (Transportation)</option>
+          <option value="4190 - Jarir Marketing">4190 - Jarir Marketing (Consumer Discretionary)</option>
+          <option value="6010 - Dar Al Arkan">6010 - Dar Al Arkan (Real Estate)</option>
         </select>
 
-        <label for="maxLoss">Max Risk Per Trade (SAR)</label>
-        <input id="maxLoss" type="number" value="500" min="1" step="10" />
+        <div class="form-row">
+          <div>
+            <label for="maxLoss">Max Risk / Trade (SAR)</label>
+            <input id="maxLoss" type="number" value="500" min="1" step="10" />
+          </div>
+          <div>
+            <label for="entryPrice">Planned Entry (SAR)</label>
+            <input id="entryPrice" type="number" value="28.50" min="0.01" step="0.05" />
+          </div>
+        </div>
 
-        <label for="entryPrice">Planned Entry (SAR)</label>
-        <input id="entryPrice" type="number" value="28.50" min="0.01" step="0.05" />
+        <div class="form-row">
+          <div>
+            <label for="stopPrice">Stop Loss (SAR)</label>
+            <input id="stopPrice" type="number" value="28.00" min="0.01" step="0.05" />
+          </div>
+          <div>
+            <label for="targetPrice">Target Price (SAR)</label>
+            <input id="targetPrice" type="number" value="29.50" min="0.01" step="0.05" />
+          </div>
+        </div>
 
-        <label for="stopPrice">Stop Loss (SAR)</label>
-        <input id="stopPrice" type="number" value="28.00" min="0.01" step="0.05" />
+        <div class="result" id="calcOutput">Shares: 1,000 | Risk/Share: 0.50 SAR | R:R 1 : 2.00</div>
 
-        <div class="result" id="calcOutput">Shares: 1,000 | Risk/Share: 0.50 SAR</div>
+        <div class="metrics">
+          <div class="metric-box">
+            <span>Risk-Reward Ratio</span>
+            <strong id="rrValue" class="rr-badge">1 : 2.00</strong>
+          </div>
+          <div class="metric-box">
+            <span>Reward / Share</span>
+            <strong id="rewardPerShare">1.00 SAR</strong>
+          </div>
+          <div class="metric-box">
+            <span>Est. Gross Profit</span>
+            <strong id="estProfit">1,000.00 SAR</strong>
+          </div>
+          <div class="metric-box">
+            <span>Position Value</span>
+            <strong id="posValue">28,500.00 SAR</strong>
+          </div>
+        </div>
       </div>
 
       <div class="card">
@@ -116,8 +184,8 @@
           The base skills target US equities (<code>TSLA</code>, Yahoo Finance, SEC EDGAR, Alpaca). For Tadawul:
         </p>
         <p>1. Use Saudi session hours (Sun–Thu, AST / UTC+3) and verify broker rules.</p>
-        <p>2. Connect a Tadawul data API (such as SAHMK or Tasilab) via a backend/Action rather than browser scraping.</p>
-        <p>3. Keep paper/manual approval first; never place automated live orders without explicit confirmation.</p>
+        <p>2. Define entry, stop loss, and target before sizing—aim for a clear risk-reward ratio that fits your setup.</p>
+        <p>3. Connect a Tadawul data API (such as SAHMK or Tasilab) via a backend/Action rather than browser scraping, and confirm order tickets manually.</p>
       </div>
     </div>
 
@@ -138,12 +206,12 @@
         <tr>
           <td><code>/trader-entry</code> &amp; <code>/trader-exit</code></td>
           <td>Entry Timer &amp; Exit Planner</td>
-          <td>Define entry trigger, stop loss, and target before sizing</td>
+          <td>Set entry trigger, stop loss, and target before sizing</td>
         </tr>
         <tr>
           <td><code>/trader-budget</code> &amp; <code>/trader-risk</code></td>
           <td>Budget &amp; Risk Limits</td>
-          <td>Enforce SAR max loss per trade and daily loss caps</td>
+          <td>Enforce SAR max loss per trade, R:R discipline, and daily loss caps</td>
         </tr>
         <tr>
           <td><code>/trader-alerts</code> &amp; <code>/trader-broker</code></td>
@@ -162,25 +230,49 @@
     const maxLossEl = document.getElementById("maxLoss");
     const entryEl = document.getElementById("entryPrice");
     const stopEl = document.getElementById("stopPrice");
+    const targetEl = document.getElementById("targetPrice");
     const outEl = document.getElementById("calcOutput");
+    const rrEl = document.getElementById("rrValue");
+    const rewardShareEl = document.getElementById("rewardPerShare");
+    const profitEl = document.getElementById("estProfit");
+    const posValueEl = document.getElementById("posValue");
 
     function updateSize() {
       const maxLoss = parseFloat(maxLossEl.value) || 0;
       const entry = parseFloat(entryEl.value) || 0;
       const stop = parseFloat(stopEl.value) || 0;
+      const target = parseFloat(targetEl.value) || 0;
       const riskPerShare = Math.abs(entry - stop);
 
-      if (riskPerShare <= 0 || maxLoss <= 0) {
-        outEl.textContent = "Enter valid entry and stop prices to calculate shares.";
+      if (entry <= 0 || riskPerShare <= 0 || maxLoss <= 0) {
+        outEl.textContent = "Enter valid entry, stop loss, and max risk values.";
+        rrEl.textContent = "—";
+        rewardShareEl.textContent = "—";
+        profitEl.textContent = "—";
+        posValueEl.textContent = "—";
         return;
       }
 
       const shares = Math.floor(maxLoss / riskPerShare);
-      const actualRisk = (shares * riskPerShare).toFixed(2);
-      outEl.textContent = `Max Shares: ${shares.toLocaleString()} | Risk/Share: ${riskPerShare.toFixed(2)} SAR | Total Risk: ${actualRisk} SAR`;
+      const actualRisk = shares * riskPerShare;
+      const rewardPerShare = target > 0 ? Math.abs(target - entry) : 0;
+      const rrRatio = rewardPerShare > 0 ? rewardPerShare / riskPerShare : 0;
+      const estProfit = shares * rewardPerShare;
+      const positionValue = shares * entry;
+
+      const rrText = rrRatio > 0 ? `1 : ${rrRatio.toFixed(2)}` : "Set Target";
+      outEl.textContent =
+        `Max Shares: ${shares.toLocaleString()} | Risk/Share: ${riskPerShare.toFixed(2)} SAR | Total Risk: ${actualRisk.toFixed(2)} SAR | R:R ${rrText}`;
+
+      rrEl.textContent = rrText;
+      rewardShareEl.textContent = rewardPerShare > 0 ? `${rewardPerShare.toFixed(2)} SAR` : "—";
+      profitEl.textContent = rewardPerShare > 0 ? `${estProfit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} SAR` : "—";
+      posValueEl.textContent = `${positionValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} SAR`;
     }
 
-    [maxLossEl, entryEl, stopEl].forEach((el) => el.addEventListener("input", updateSize));
+    [maxLossEl, entryEl, stopEl, targetEl].forEach((el) => {
+      el.addEventListener("input", updateSize);
+    });
     updateSize();
   </script>
 </body>
