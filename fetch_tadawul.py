@@ -7,11 +7,15 @@ import requests
 CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
 OUTPUT_FILE = Path("tadawul_snapshot.json")
 
-STOP_LOSS_PCT = 0.01   # 1.0% below entry
-TARGET_GAIN_PCT = 0.02 # 2.0% above entry (1:2 risk-reward)
+STOP_LOSS_PCT = 0.01    # 1.0% below entry price
+TARGET_GAIN_PCT = 0.02  # 2.0% above entry price (1:2 risk-reward)
 
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/126.0.0.0 Safari/537.36"
+    ),
     "Accept": "application/json",
 }
 
@@ -70,10 +74,12 @@ def fetch_yahoo_quote(yahoo_symbol: str, code: str, fallback_name: str, fallback
             "price": fallback_price,
             "stop_loss": stop_loss,
             "target_price": target_price,
+            "prev_close": None,
             "change": None,
             "change_percent": None,
             "currency": "SAR",
             "volume": None,
+            "data_delay_note": "Fallback price (no Yahoo chart result)",
         }
 
     meta = results[0].get("meta") or {}
@@ -85,23 +91,25 @@ def fetch_yahoo_quote(yahoo_symbol: str, code: str, fallback_name: str, fallback
     change = None
     change_percent = None
     if isinstance(price, (int, float)) and isinstance(prev_close, (int, float)) and prev_close:
-        change = round(price - prev_close, 4)
-        change_percent = round((change / prev_close) * 100, 2)
+        change = round(float(price) - float(prev_close), 4)
+        change_percent = round((change / float(prev_close)) * 100, 2)
 
-    stop_loss, target_price = build_levels(price)
+    rounded_price = round(float(price), 2)
+    stop_loss, target_price = build_levels(rounded_price)
 
     return {
         "symbol": code,
         "yahoo_symbol": yahoo_symbol,
         "name": meta.get("shortName") or meta.get("longName") or fallback_name,
-        "price": round(float(price), 2),
+        "price": rounded_price,
         "stop_loss": stop_loss,
         "target_price": target_price,
-        "prev_close": prev_close,
+        "prev_close": round(float(prev_close), 2) if isinstance(prev_close, (int, float)) else None,
         "change": change,
         "change_percent": change_percent,
         "currency": meta.get("currency") or "SAR",
         "volume": meta.get("regularMarketVolume"),
+        "data_delay_note": "Yahoo Finance delayed quote (~15 min delay typical)",
     }
 
 
@@ -116,19 +124,21 @@ def main() -> None:
                 f"stop={q['stop_loss']} SAR | target={q['target_price']} SAR"
             )
         except requests.RequestException as exc:
-            stop_loss, target_price = build_levels(fallback_price)
-            print(f"Error fetching {yahoo_sym}: {exc} (using fallback {fallback_price})")
+            rounded_fallback = round(float(fallback_price), 2)
+            stop_loss, target_price = build_levels(rounded_fallback)
+            print(f"Error fetching {yahoo_sym}: {exc} (using fallback {rounded_fallback})")
             quotes.append(
                 {
                     "symbol": code,
                     "yahoo_symbol": yahoo_sym,
                     "name": name,
                     "error": str(exc),
-                    "price": fallback_price,
+                    "price": rounded_fallback,
                     "stop_loss": stop_loss,
                     "target_price": target_price,
                     "change_percent": None,
                     "currency": "SAR",
+                    "data_delay_note": "Fallback price (request failed)",
                 }
             )
         if idx < len(WATCHLIST) - 1:
@@ -136,8 +146,11 @@ def main() -> None:
 
     snapshot = {
         "updated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
-        "source": "Yahoo Finance (.SR)",
-        "rules": {"stop_loss_pct": STOP_LOSS_PCT, "target_gain_pct": TARGET_GAIN_PCT},
+        "source": "Yahoo Finance (Delayed .SR)",
+        "rules": {
+            "stop_loss_pct": STOP_LOSS_PCT,
+            "target_gain_pct": TARGET_GAIN_PCT,
+        },
         "quotes": quotes,
     }
     OUTPUT_FILE.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
