@@ -1,5 +1,5 @@
 """India mode ("market": "IN" in trader/config.json, or TRADER_MARKET=IN): the NSE clock,
-the NSE holiday list, flat by 15:15, and .NS symbols left as they are."""
+the NSE holiday list, flat by 15:15, and .NS (NSE) and .BO (BSE) symbols left as they are."""
 import datetime
 import os
 import unittest
@@ -89,6 +89,22 @@ class India(unittest.TestCase):
             self.assertEqual(self.m["scan"].to_yahoo(sym), sym)
             self.assertEqual(self.m["news"].yahoo_symbol(sym), sym)
         self.assertEqual(self.m["entry"].yahoo_symbol("BRK.B"), "BRK-B")             # US class shares as before
+
+    def test_bse_symbols_stay_as_they_are(self):
+        for sym in ("RELIANCE.BO", "500325.BO", "M&M.BO"):
+            for name, mod in self.m.items():
+                self.assertEqual(mod._ysym(sym), sym, name)
+            self.assertTrue(self.m["check"].TICKER.match(sym), sym)
+            self.assertIn("/" + sym + "?", self.m["alerts"].yahoo_url(sym))
+            self.assertEqual(self.m["scan"].to_yahoo(sym.lower()), sym)
+        plan = self.m["timemachine"].normalize_plan({
+            "symbol": "500325.BO", "date": "2026-11-11", "entry": 1340.0, "stop": 1335.0,
+            "target": 1350.0, "entry_time": "9:40 AM"})
+        self.assertEqual(plan["symbol"], "500325.BO")
+
+    def test_an_ampersand_is_escaped_in_query_strings(self):
+        self.assertIn("symbols=M%26M.NS,RELIANCE.BO&", self.m["scan"].spark_path(["M&M.NS", "RELIANCE.BO"], "1d", "5m"))
+        self.assertIn("s=M%26M.NS&", self.m["news"].YAHOO % self.m["news"].urllib.parse.quote("M&M.NS", safe=".-^"))
         us = load("trader-scanner", "scan")
         self.assertEqual((us.to_yahoo("reliance.ns"), us.to_yahoo("BRK.B")), ("RELIANCE.NS", "BRK-B"))
         plan = self.m["timemachine"].normalize_plan({

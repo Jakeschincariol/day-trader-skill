@@ -77,6 +77,7 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 UA = "Mozilla/5.0 (compatible; day-trader-skill/2.0; +https://github.com/Jakeschincariol/day-trader-skill)"
@@ -174,7 +175,7 @@ def eastern_to_utc(local):
 # "market": "IN" in trader/config.json (or TRADER_MARKET=IN in the environment)
 # moves the clock to the NSE: 9:15 to 15:30 India time (UTC+5:30, no daylight
 # saving), the NSE holiday list, no early closes, day trades flat by 15:15.
-# Amounts in the config are then rupees. Symbols ending in .NS are never rewritten.
+# Amounts in the config are then rupees. Symbols ending in .NS (NSE) or .BO (BSE) are never rewritten.
 
 def _market():
     m = os.environ.get("TRADER_MARKET")
@@ -188,9 +189,9 @@ def _market():
 
 
 def _ysym(sym):
-    """Yahoo's form of a symbol: BRK.B -> BRK-B. An NSE symbol (RELIANCE.NS) stays as it is."""
+    """Yahoo's form of a symbol: BRK.B -> BRK-B. An NSE or BSE symbol (RELIANCE.NS, RELIANCE.BO) stays as it is."""
     s = str(sym).upper()
-    return s if s.endswith(".NS") else s.replace(".", "-")
+    return s if s.endswith((".NS", ".BO")) else s.replace(".", "-")
 
 
 _SAY = ((re.compile(r"New York time"), "India time"), (re.compile(r"New York \(ET\)"), "India (IST)"),
@@ -347,7 +348,7 @@ def to_yahoo(sym):
 
 def spark_path(symbols, rng, interval):
     return "/v7/finance/spark?symbols=%s&range=%s&interval=%s" % (
-        ",".join(to_yahoo(s) for s in symbols), rng, interval)
+        urllib.parse.quote(",".join(to_yahoo(s) for s in symbols), safe=",.-^"), rng, interval)  # M&M.NS -> M%26M.NS
 
 
 def chart_path(sym, rng, interval):
@@ -383,7 +384,7 @@ def parse_spark(text_or_doc, wanted=None):
         if not resp:
             continue
         ysym = item.get("symbol") or (resp[0].get("meta") or {}).get("symbol") or ""
-        sym = (wanted or {}).get(ysym.upper(), ysym.upper() if ysym.upper().endswith(".NS") else ysym.upper().replace("-", "."))
+        sym = (wanted or {}).get(ysym.upper(), ysym.upper() if ysym.upper().endswith((".NS", ".BO")) else ysym.upper().replace("-", "."))
         out[sym] = series_from_result(resp[0])
     if err and not out:
         raise ScanError("Yahoo spark: %s" % (err.get("description") or err.get("code") or err))

@@ -143,7 +143,7 @@ def eastern_to_utc(local):
 # "market": "IN" in trader/config.json (or TRADER_MARKET=IN in the environment)
 # moves the clock to the NSE: 9:15 to 15:30 India time (UTC+5:30, no daylight
 # saving), the NSE holiday list, no early closes, day trades flat by 15:15.
-# Amounts in the config are then rupees. Symbols ending in .NS are never rewritten.
+# Amounts in the config are then rupees. Symbols ending in .NS (NSE) or .BO (BSE) are never rewritten.
 
 def _market():
     m = os.environ.get("TRADER_MARKET")
@@ -157,9 +157,9 @@ def _market():
 
 
 def _ysym(sym):
-    """Yahoo's form of a symbol: BRK.B -> BRK-B. An NSE symbol (RELIANCE.NS) stays as it is."""
+    """Yahoo's form of a symbol: BRK.B -> BRK-B. An NSE or BSE symbol (RELIANCE.NS, RELIANCE.BO) stays as it is."""
     s = str(sym).upper()
-    return s if s.endswith(".NS") else s.replace(".", "-")
+    return s if s.endswith((".NS", ".BO")) else s.replace(".", "-")
 
 
 _SAY = ((re.compile(r"New York time"), "India time"), (re.compile(r"New York \(ET\)"), "India (IST)"),
@@ -590,7 +590,7 @@ def load_plan(a, now_utc):
 def normalize_plan(raw, src="flags"):
     """A plan dict (trader/plan.json shape) -> the checked plan the time machine runs."""
     sym = str(raw.get("symbol") or "").strip().upper()
-    if not re.match(r"^[A-Z][A-Z0-9.\-]{0,9}$|^[A-Z0-9][A-Z0-9&\-]{0,19}\.NS$", sym):
+    if not re.match(r"^[A-Z][A-Z0-9.\-]{0,9}$|^[A-Z0-9][A-Z0-9&\-]{0,19}\.(NS|BO)$", sym):
         raise TMError("the plan needs a ticker symbol, got %r" % raw.get("symbol"))
     side = str(raw.get("side") or "buy").lower()
     if side not in ("buy", "sell"):
