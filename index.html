@@ -3,377 +3,405 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Tadawul Day-Trader Skill Dashboard</title>
+  <title>Tadawul Day-Trader Planning Dashboard</title>
   <style>
     :root {
+      color-scheme: dark;
       --bg: #0f172a;
       --card: #1e293b;
       --text: #f8fafc;
       --muted: #94a3b8;
       --accent: #10b981;
       --warn: #f59e0b;
+      --danger: #f87171;
       --border: #334155;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      padding: 24px;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.5;
-      padding: 24px;
+      font: 16px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
     }
-    .container { max-width: 980px; margin: 0 auto; }
+    .container { max-width: 1000px; margin: 0 auto; }
     .header-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
       flex-wrap: wrap;
-      margin-bottom: 8px;
     }
-    h1 { margin: 0; font-size: 1.75rem; }
-    .delay-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
+    h1 { margin: 0; font-size: 1.7rem; }
+    h2 { margin: 0 0 12px; font-size: 1.1rem; }
+    .subtitle, .note, .meta { color: var(--muted); }
+    .subtitle { margin: 6px 0 22px; }
+    .pill {
       padding: 5px 10px;
-      border-radius: 999px;
-      background: rgba(245, 158, 11, 0.14);
       border: 1px solid var(--warn);
+      border-radius: 999px;
       color: #fcd34d;
-      font-size: 0.78rem;
+      font-size: 0.8rem;
       font-weight: 700;
-      letter-spacing: 0.03em;
     }
-    .subtitle { color: var(--muted); margin: 0 0 24px; }
     .grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
       gap: 16px;
-      margin-bottom: 24px;
     }
     .card {
-      background: var(--card);
+      padding: 18px;
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 18px;
+      background: var(--card);
     }
-    .card h2 { margin: 0 0 12px; font-size: 1.1rem; }
     .form-row {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
       gap: 10px;
     }
-    label { display: block; font-size: 0.85rem; color: var(--muted); margin-top: 10px; }
+    label { display: block; margin-top: 10px; color: var(--muted); font-size: 0.86rem; }
     input, select {
       width: 100%;
-      padding: 8px 10px;
       margin-top: 4px;
-      border-radius: 8px;
+      padding: 9px 10px;
       border: 1px solid var(--border);
-      background: #0f172a;
+      border-radius: 8px;
+      background: var(--bg);
       color: var(--text);
     }
     .result {
       margin-top: 14px;
       padding: 12px;
+      border: 1px solid var(--border);
       border-radius: 8px;
-      background: #064e3b;
-      color: #ecfdf5;
-      font-weight: 600;
-      font-size: 0.92rem;
+      background: var(--bg);
+      font-weight: 650;
     }
+    .result.pass { border-color: var(--accent); }
+    .result.block { border-color: var(--danger); color: #fecaca; }
     .metrics {
-      margin-top: 10px;
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 8px;
-      font-size: 0.85rem;
-      color: var(--muted);
+      margin-top: 10px;
     }
-    .metric-box {
-      background: #0f172a;
+    .metric {
+      padding: 9px 10px;
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 8px 10px;
-    }
-    .metric-box strong {
-      display: block;
-      color: var(--text);
-      font-size: 0.95rem;
-    }
-    .rr-badge { color: var(--warn); font-weight: 700; }
-    .status-banner {
-      padding: 10px 12px;
-      border-radius: 8px;
-      background: #0f172a;
-      border: 1px solid var(--border);
-      font-size: 0.9rem;
-      margin-bottom: 10px;
-    }
-    .status-meta {
       color: var(--muted);
-      font-size: 0.84rem;
-      margin-top: 6px;
-    }
-    code {
-      background: #0f172a;
-      padding: 2px 6px;
-      border-radius: 6px;
       font-size: 0.85rem;
     }
-    .note { color: var(--muted); font-size: 0.85rem; margin-top: 16px; }
+    .metric strong { display: block; color: var(--text); font-size: 0.98rem; }
+    .meta { margin-top: 7px; font-size: 0.85rem; overflow-wrap: anywhere; }
+    .note { margin-top: 18px; font-size: 0.86rem; }
+    code { color: #bae6fd; }
   </style>
 </head>
 <body>
-  <div class="container">
+  <main class="container">
     <div class="header-row">
-      <h1>Tadawul Day-Trader Skill Hub</h1>
-      <span class="delay-pill" id="headerDelayBadge">15-MIN DELAYED DATA</span>
+      <h1>Tadawul Day-Trader Planning Dashboard</h1>
+      <span class="pill">YAHOO FINANCE · DELAY NOT GUARANTEED</span>
     </div>
-    <p class="subtitle">
-      Saudi Exchange (TASI / Sun–Thu) watchlist, 15-min delayed entry price, &amp; manual exit position sizer for <code>day-trader-skill</code>.
-    </p>
+    <p class="subtitle">Saudi Exchange watchlist, delayed quote display, and manual long-position sizing in SAR.</p>
 
     <div class="grid">
-      <div class="card">
-        <h2>SAR Risk, Entry &amp; Exit Sizer</h2>
-        <label for="ticker">Tadawul Ticker (23 Watchlist Stocks)</label>
-        <select id="ticker">
-          <option value="4020">4020.SR - Saudi Real Estate Company</option>
-          <option value="2223">2223.SR - Saudi Aramco Base Oil Company - Luberef</option>
-          <option value="2190">2190.SR - Sustained Infrastructure Holding Company</option>
-          <option value="8200">8200.SR - Saudi Reinsurance Company</option>
-          <option value="1834">1834.SR - Saudi Manpower Solutions Company</option>
-          <option value="2080">2080.SR - National Gas and Industrialization Company</option>
-          <option value="1831">1831.SR - Maharah for Human Resources Company</option>
-          <option value="2320">2320.SR - Al-Babtain Power and Telecommunications Company</option>
-          <option value="2300">2300.SR - Saudi Paper Manufacturing Company</option>
-          <option value="2040">2040.SR - Saudi Ceramic Company</option>
-          <option value="3004">3004.SR - Northern Region Cement Company</option>
-          <option value="2150">2150.SR - The National Company for Glass Industries</option>
-          <option value="6016">6016.SR - Shatirah House Restaurant Co.</option>
-          <option value="1301">1301.SR - United Wire Factories Company</option>
-          <option value="4162">4162.SR - Almunajem Foods Company</option>
-          <option value="4030">4030.SR - The National Shipping Company of Saudi Arabia</option>
-          <option value="1833">1833.SR - Almawarid Manpower Company</option>
-          <option value="9541">9541.SR - Academy of Learning Company</option>
-          <option value="2370">2370.SR - Middle East Specialized Cables Company</option>
-          <option value="1304">1304.SR - Al Yamamah Steel Industries Company</option>
-          <option value="2110">2110.SR - Saudi Cable Company</option>
-          <option value="4009">4009.SR - Middle East Healthcare Company</option>
-          <option value="9522">9522.SR - Alhasoob Co.</option>
+      <section class="card" aria-labelledby="sizerTitle">
+        <h2 id="sizerTitle">Risk, entry &amp; exit plan</h2>
+        <label for="ticker">Tadawul watchlist</label>
+        <select id="ticker" disabled>
+          <option value="">Loading watchlist…</option>
         </select>
 
         <div class="form-row">
           <div>
-            <label for="maxLoss">Max Risk / Trade (SAR)</label>
-            <input id="maxLoss" type="number" value="500" min="1" step="10" />
+            <label for="budget">Account budget (SAR)</label>
+            <input id="budget" type="number" min="0.01" step="0.01" inputmode="decimal" />
           </div>
           <div>
-            <label for="entryPrice">Planned Entry (SAR · 15-Min Delayed)</label>
-            <input id="entryPrice" type="number" value="13.80" min="0.01" step="0.01" />
+            <label for="maxLoss">Max loss per trade (SAR)</label>
+            <input id="maxLoss" type="number" min="0.01" step="0.01" inputmode="decimal" />
           </div>
         </div>
-
         <div class="form-row">
           <div>
-            <label for="stopPrice">Stop Loss (SAR · Manual)</label>
-            <input id="stopPrice" type="number" value="13.66" min="0.01" step="0.01" />
+            <label for="maxOrder">Max order value (SAR)</label>
+            <input id="maxOrder" type="number" min="0.01" step="0.01" inputmode="decimal" />
           </div>
           <div>
-            <label for="targetPrice">Target Price (SAR · Manual)</label>
-            <input id="targetPrice" type="number" value="14.08" min="0.01" step="0.01" />
+            <label for="maxPositionPct">Max position (% of budget)</label>
+            <input id="maxPositionPct" type="number" value="75" min="1" max="100" step="1" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div>
+            <label for="cashBufferPct">Cash buffer (%)</label>
+            <input id="cashBufferPct" type="number" value="10" min="0" max="99" step="1" />
+          </div>
+          <div>
+            <label for="minRewardRisk">Minimum reward:risk</label>
+            <input id="minRewardRisk" type="number" value="1" min="0.01" step="0.1" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div>
+            <label for="entryPrice">Planned entry (SAR, Yahoo quote)</label>
+            <input id="entryPrice" type="number" min="0.01" step="0.01" inputmode="decimal" />
+          </div>
+          <div>
+            <label for="stopPrice">Stop loss (SAR, set manually)</label>
+            <input id="stopPrice" type="number" min="0.01" step="0.01" inputmode="decimal" />
+          </div>
+          <div>
+            <label for="targetPrice">Target (SAR, set manually)</label>
+            <input id="targetPrice" type="number" min="0.01" step="0.01" inputmode="decimal" />
           </div>
         </div>
 
-        <div class="result" id="calcOutput">Max Shares: 3,571 | Risk/Share: 0.14 SAR | Total Risk: 499.94 SAR | R:R 1 : 2.00</div>
-
+        <div id="calcOutput" class="result" role="status" aria-live="polite">
+          A fresh Yahoo quote and your account limits are required before sizing.
+        </div>
         <div class="metrics">
-          <div class="metric-box">
-            <span>Risk-Reward Ratio</span>
-            <strong id="rrValue" class="rr-badge">1 : 2.00</strong>
-          </div>
-          <div class="metric-box">
-            <span>Reward / Share</span>
-            <strong id="rewardPerShare">0.28 SAR</strong>
-          </div>
-          <div class="metric-box">
-            <span>Est. Gross Profit</span>
-            <strong id="estProfit">1,000.00 SAR</strong>
-          </div>
-          <div class="metric-box">
-            <span>Position Value</span>
-            <strong id="posValue">49,279.80 SAR</strong>
-          </div>
+          <div class="metric">Whole shares<strong id="sharesValue">—</strong></div>
+          <div class="metric">Reward:risk<strong id="rrValue">—</strong></div>
+          <div class="metric">Max loss at stop<strong id="lossValue">—</strong></div>
+          <div class="metric">Planned order value<strong id="orderValue">—</strong></div>
         </div>
-      </div>
+      </section>
 
-      <div class="card">
-        <h2>15-Min Delayed Feed &amp; Status</h2>
-        <div class="status-banner" id="snapshotStatus">
-          15-MIN DELAYED DATA · Waiting for <code>tadawul_snapshot.json</code> (generated by <code>fetch_tadawul.py</code> via GitHub Actions).
+      <section class="card" aria-labelledby="feedTitle">
+        <h2 id="feedTitle">Yahoo quote status</h2>
+        <div id="snapshotStatus" class="result" role="status" aria-live="polite">
+          Waiting for the Yahoo quote snapshot.
         </div>
-        <div class="status-meta" id="delayNoticeBanner">Feed delay label: 15-minute delayed data (entry price only)</div>
-        <div class="status-meta" id="lastUpdatedBanner">Snapshot updated: — · Checked: —</div>
-        <div class="status-meta" id="pollInfoBanner">Auto-check: Every 60 seconds</div>
-        <p>1. Only <strong>Planned Entry (SAR)</strong> is filled from the 15-minute delayed snapshot price (with baseline fallback if no snapshot exists yet).</p>
-        <p>2. <strong>Stop Loss (SAR)</strong> and <strong>Target Price (SAR)</strong> are kept manual so your custom risk/exit levels are never overwritten on ticker switch or refresh.</p>
-      </div>
+        <div id="quoteStatus" class="meta">No quote selected.</div>
+        <div id="snapshotUpdated" class="meta">Snapshot updated: —</div>
+        <div id="checkStatus" class="meta">Checking for updates every 60 seconds.</div>
+        <p class="note">
+          Yahoo prices are unofficial; their delay is not guaranteed to be exactly 15 minutes.
+          Check the quote timestamp and confirm prices with your broker before acting.
+          Missing or stale quotes are not replaced with sample prices.
+        </p>
+        <p class="note">
+          This is a manual, long-only planning calculator. It does not recommend a trade or place
+          orders. Stops are plans, not guaranteed fills. Position sizing excludes fees, slippage,
+          market holidays, and any broker-specific restrictions.
+        </p>
+      </section>
     </div>
-
-    <p class="note">
-      Informational planning tool only—not financial or investment advice. Prices labeled 15-min delayed reflect delayed market feeds and snapshot update cadence, not real-time exchange ticks.
-    </p>
-  </div>
+    <p class="note">Informational planning tool only—not financial or investment advice.</p>
+  </main>
 
   <script>
     const REFRESH_INTERVAL_MS = 60 * 1000;
-
+    const MAX_DATA_AGE_MS = 45 * 60 * 1000;
     const tickerEl = document.getElementById("ticker");
+    const budgetEl = document.getElementById("budget");
     const maxLossEl = document.getElementById("maxLoss");
+    const maxOrderEl = document.getElementById("maxOrder");
+    const maxPositionPctEl = document.getElementById("maxPositionPct");
+    const cashBufferPctEl = document.getElementById("cashBufferPct");
+    const minRewardRiskEl = document.getElementById("minRewardRisk");
     const entryEl = document.getElementById("entryPrice");
     const stopEl = document.getElementById("stopPrice");
     const targetEl = document.getElementById("targetPrice");
-    const outEl = document.getElementById("calcOutput");
+    const outputEl = document.getElementById("calcOutput");
+    const snapshotStatusEl = document.getElementById("snapshotStatus");
+    const quoteStatusEl = document.getElementById("quoteStatus");
+    const snapshotUpdatedEl = document.getElementById("snapshotUpdated");
+    const checkStatusEl = document.getElementById("checkStatus");
+    const sharesEl = document.getElementById("sharesValue");
     const rrEl = document.getElementById("rrValue");
-    const rewardShareEl = document.getElementById("rewardPerShare");
-    const profitEl = document.getElementById("estProfit");
-    const posValueEl = document.getElementById("posValue");
-    const statusEl = document.getElementById("snapshotStatus");
-    const delayNoticeEl = document.getElementById("delayNoticeBanner");
-    const lastUpdatedEl = document.getElementById("lastUpdatedBanner");
-    const pollInfoEl = document.getElementById("pollInfoBanner");
+    const lossEl = document.getElementById("lossValue");
+    const orderValueEl = document.getElementById("orderValue");
 
     let quotesBySymbol = {};
-    let hasSnapshot = false;
+    let quoteTimestamps = {};
+    let entryWasEdited = false;
+    let selectedQuoteIsUsable = false;
 
-    const BASELINE_PRICES = {
-      "4020": 13.80,
-      "2223": 104.00,
-      "2190": 35.50,
-      "8200": 24.21,
-      "1834": 3.95,
-      "2080": 62.25,
-      "1831": 3.00,
-      "2320": 48.10,
-      "2300": 40.80,
-      "2040": 19.00,
-      "3004": 6.04,
-      "2150": 35.88,
-      "6016": 6.00,
-      "1301": 15.90,
-      "4162": 50.00,
-      "4030": 35.20,
-      "1833": 79.75,
-      "9541": 5.59,
-      "2370": 25.10,
-      "1304": 33.44,
-      "2110": 187.50,
-      "4009": 21.13,
-      "9522": 32.00,
-    };
+    function numberFrom(el) {
+      const value = Number(el.value);
+      return Number.isFinite(value) ? value : 0;
+    }
 
-    function formatLocalTime(dateObj = new Date()) {
-      return dateObj.toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      });
+    function sar(value) {
+      return `${value.toLocaleString("en-SA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} SAR`;
+    }
+
+    function formatTimestamp(value) {
+      if (!value) return "unknown";
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return "unknown";
+      return new Intl.DateTimeFormat("en-GB", {
+        dateStyle: "medium",
+        timeStyle: "medium",
+        timeZone: "Asia/Riyadh",
+      }).format(date) + " AST";
+    }
+
+    function setInvalid(message) {
+      outputEl.textContent = message;
+      outputEl.className = "result block";
+      sharesEl.textContent = "—";
+      rrEl.textContent = "—";
+      lossEl.textContent = "—";
+      orderValueEl.textContent = "—";
     }
 
     function updateSize() {
-      const maxLoss = parseFloat(maxLossEl.value) || 0;
-      const entry = parseFloat(entryEl.value) || 0;
-      const stop = parseFloat(stopEl.value) || 0;
-      const target = parseFloat(targetEl.value) || 0;
-      const riskPerShare = Math.abs(entry - stop);
+      const entry = numberFrom(entryEl);
+      const stop = numberFrom(stopEl);
+      const target = numberFrom(targetEl);
+      const budget = numberFrom(budgetEl);
+      const maxLoss = numberFrom(maxLossEl);
+      const maxOrder = numberFrom(maxOrderEl);
+      const positionPct = numberFrom(maxPositionPctEl);
+      const cashPct = numberFrom(cashBufferPctEl);
+      const minRR = numberFrom(minRewardRiskEl);
 
-      if (entry <= 0 || riskPerShare <= 0 || maxLoss <= 0) {
-        outEl.textContent = "Enter valid entry, stop loss, and max risk values.";
-        rrEl.textContent = "—";
-        rewardShareEl.textContent = "—";
-        profitEl.textContent = "—";
-        posValueEl.textContent = "—";
-        return;
+      if (!selectedQuoteIsUsable) return setInvalid("BLOCK: A fresh Yahoo quote is required; no fallback price is used.");
+      if ([entry, stop, target, budget, maxLoss, maxOrder, positionPct, cashPct, minRR].some((v) => v <= 0)) {
+        return setInvalid("BLOCK: Enter a valid budget, risk limit, order cap, entry, stop, and target.");
       }
+      if (positionPct > 100 || cashPct >= 100) {
+        return setInvalid("BLOCK: Position cap must be at most 100% and cash buffer must be below 100%.");
+      }
+      if (stop >= entry) return setInvalid("BLOCK: For this long-only plan, the stop must be below entry.");
+      if (target <= entry) return setInvalid("BLOCK: For this long-only plan, the target must be above entry.");
 
-      const shares = Math.floor(maxLoss / riskPerShare);
-      const actualRisk = shares * riskPerShare;
-      const rewardPerShare = target > 0 ? Math.abs(target - entry) : 0;
-      const rrRatio = rewardPerShare > 0 ? rewardPerShare / riskPerShare : 0;
-      const estProfit = shares * rewardPerShare;
-      const positionValue = shares * entry;
+      const riskPerShare = entry - stop;
+      const rewardPerShare = target - entry;
+      const rr = rewardPerShare / riskPerShare;
+      if (rr < minRR) return setInvalid(`BLOCK: Reward:risk ${rr.toFixed(2)} is below your ${minRR.toFixed(2)} minimum.`);
 
-      const rrText = rrRatio > 0 ? `1 : ${rrRatio.toFixed(2)}` : "Set Target";
-      outEl.textContent =
-        `Max Shares: ${shares.toLocaleString()} | Risk/Share: ${riskPerShare.toFixed(2)} SAR | Total Risk: ${actualRisk.toFixed(2)} SAR | R:R ${rrText}`;
+      const sharesByRisk = maxLoss / riskPerShare;
+      const sharesByCash = (budget * (1 - cashPct / 100)) / entry;
+      const sharesByPosition = (budget * positionPct / 100) / entry;
+      const sharesByOrder = maxOrder / entry;
+      const shares = Math.floor(Math.min(sharesByRisk, sharesByCash, sharesByPosition, sharesByOrder));
+      if (shares < 1) return setInvalid("BLOCK: Limits allow fewer than one whole share.");
 
-      rrEl.textContent = rrText;
-      rewardShareEl.textContent = rewardPerShare > 0 ? `${rewardPerShare.toFixed(2)} SAR` : "—";
-      profitEl.textContent = rewardPerShare > 0 ? `${estProfit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} SAR` : "—";
-      posValueEl.textContent = `${positionValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} SAR`;
+      const totalRisk = shares * riskPerShare;
+      const orderValue = shares * entry;
+      outputEl.textContent = `PASS for planning only: ${shares.toLocaleString()} whole shares; max loss at stop ${sar(totalRisk)}. This is not order approval.`;
+      outputEl.className = "result pass";
+      sharesEl.textContent = shares.toLocaleString();
+      rrEl.textContent = `1 : ${rr.toFixed(2)}`;
+      lossEl.textContent = sar(totalRisk);
+      orderValueEl.textContent = sar(orderValue);
     }
 
-    // Updates ONLY Planned Entry (SAR) from the 15-min delayed quote (or baseline fallback).
-    // Stop Loss and Target Price are intentionally left untouched so manual exits stay preserved.
-    function syncEntryOnlyFromTicker() {
+    function selectedQuote() {
       const q = quotesBySymbol[tickerEl.value];
-      const price =
-        q && typeof q.price === "number" && q.price > 0
-          ? q.price
-          : BASELINE_PRICES[tickerEl.value];
-
-      if (typeof price === "number" && price > 0) {
-        entryEl.value = price.toFixed(2);
+      const quoteTime = quoteTimestamps[tickerEl.value];
+      if (!q || typeof q.price !== "number" || q.price <= 0 || q.currency !== "SAR" || !quoteTime) {
+        return { usable: false, quote: q, timestamp: quoteTime };
       }
+      const age = Date.now() - new Date(quoteTime).getTime();
+      return { usable: age >= 0 && age <= MAX_DATA_AGE_MS, quote: q, timestamp: quoteTime };
+    }
 
-      if (hasSnapshot) {
-        delayNoticeEl.textContent = `Feed delay label: 15-minute delayed data · Entry only (${tickerEl.value}.SR)`;
-      } else {
-        delayNoticeEl.textContent = `Feed delay label: 15-minute delayed feed pending · Baseline entry (${tickerEl.value}.SR)`;
+    function refreshSelectedQuote(resetManualFields) {
+      const selected = selectedQuote();
+      selectedQuoteIsUsable = selected.usable;
+      quoteStatusEl.textContent = selected.quote
+        ? `Yahoo quote: ${selected.quote.currency === "SAR" ? sar(selected.quote.price) : "invalid currency"} · ${selected.quote.error || "quote time"} ${formatTimestamp(selected.timestamp)} · ${selected.usable ? "fresh" : "stale or invalid"}`
+        : "No Yahoo quote available for this ticker.";
+
+      if (resetManualFields) {
+        entryWasEdited = false;
+        stopEl.value = "";
+        targetEl.value = "";
       }
-
+      if (!entryWasEdited) entryEl.value = selected.usable ? selected.quote.price.toFixed(2) : "";
       updateSize();
     }
 
-    async function loadSnapshot() {
-      const checkedAt = formatLocalTime(new Date());
-      try {
-        const res = await fetch(`./tadawul_snapshot.json?t=${Date.now()}`, { cache: "no-store" });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        const quotes = Array.isArray(data.quotes) ? data.quotes : [];
-        quotesBySymbol = {};
-        quotes.forEach((q) => {
-          if (q && q.symbol) quotesBySymbol[String(q.symbol)] = q;
-        });
-        hasSnapshot = true;
-        statusEl.textContent = `15-MIN DELAYED DATA · Loaded ${quotes.length} entry quotes (${data.source || "snapshot"}).`;
-        lastUpdatedEl.textContent = `Snapshot updated: ${data.updated_at_utc || "unknown"} · Checked: ${checkedAt}`;
-        syncEntryOnlyFromTicker();
-      } catch (err) {
-        hasSnapshot = false;
-        statusEl.textContent = "15-MIN DELAYED DATA · Using baseline entry prices until tadawul_snapshot.json is generated.";
-        lastUpdatedEl.textContent = `Snapshot updated: Baseline fallback · Checked: ${checkedAt}`;
-        syncEntryOnlyFromTicker();
+    async function loadWatchlist() {
+      const res = await fetch(`./tadawul_watchlist.json?t=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) throw new Error(`watchlist HTTP ${res.status}`);
+      const stocks = await res.json();
+      if (!Array.isArray(stocks) || stocks.length === 0) throw new Error("empty watchlist");
+      tickerEl.replaceChildren();
+      for (const stock of stocks) {
+        if (!stock.symbol || !stock.name) continue;
+        const option = document.createElement("option");
+        option.value = stock.symbol;
+        option.textContent = `${stock.symbol}.SR - ${stock.name}`;
+        tickerEl.append(option);
       }
-      pollInfoEl.textContent = `Auto-check: Every 60 seconds · Next check around ${formatLocalTime(new Date(Date.now() + REFRESH_INTERVAL_MS))}`;
+      if (!tickerEl.options.length) throw new Error("watchlist has no valid symbols");
+      tickerEl.disabled = false;
     }
 
-    tickerEl.addEventListener("change", syncEntryOnlyFromTicker);
-    [maxLossEl, entryEl, stopEl, targetEl].forEach((el) => {
-      el.addEventListener("input", updateSize);
-    });
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) loadSnapshot();
-    });
+    async function loadSnapshot() {
+      const checkedAt = new Date();
+      try {
+        const res = await fetch(`./tadawul_snapshot.json?t=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) throw new Error(`snapshot HTTP ${res.status}`);
+        const data = await res.json();
+        if (!Array.isArray(data.quotes) || !data.updated_at_utc) throw new Error("snapshot has no timestamp or quotes");
 
-    loadSnapshot();
+        quotesBySymbol = {};
+        quoteTimestamps = {};
+        for (const quote of data.quotes) {
+          if (quote && quote.symbol) {
+            quotesBySymbol[String(quote.symbol)] = quote;
+            quoteTimestamps[String(quote.symbol)] = quote.quote_time_utc || "";
+          }
+        }
+        const snapshotAge = checkedAt.getTime() - new Date(data.updated_at_utc).getTime();
+        const snapshotFresh = snapshotAge >= 0 && snapshotAge <= MAX_DATA_AGE_MS;
+        snapshotStatusEl.textContent = snapshotFresh
+          ? `Snapshot loaded: ${data.quotes.length} watchlist rows from ${data.source || "Yahoo Finance"}.`
+          : "BLOCK: Yahoo snapshot is stale or has an invalid timestamp; sizing is unavailable.";
+        snapshotStatusEl.className = snapshotFresh ? "result pass" : "result block";
+        snapshotUpdatedEl.textContent = `Snapshot generated: ${formatTimestamp(data.updated_at_utc)} · checked ${formatTimestamp(checkedAt.toISOString())}`;
+        if (!snapshotFresh) {
+          quotesBySymbol = {};
+          quoteTimestamps = {};
+        }
+        refreshSelectedQuote(false);
+      } catch (error) {
+        quotesBySymbol = {};
+        quoteTimestamps = {};
+        selectedQuoteIsUsable = false;
+        snapshotStatusEl.textContent = `BLOCK: Unable to load a Yahoo snapshot (${error.message}).`;
+        snapshotStatusEl.className = "result block";
+        snapshotUpdatedEl.textContent = `Snapshot unavailable · checked ${formatTimestamp(checkedAt.toISOString())}`;
+        refreshSelectedQuote(false);
+      }
+      checkStatusEl.textContent = `Last checked ${formatTimestamp(checkedAt.toISOString())} · checks every 60 seconds`;
+    }
+
+    tickerEl.addEventListener("change", () => refreshSelectedQuote(true));
+    entryEl.addEventListener("input", () => {
+      entryWasEdited = true;
+      updateSize();
+    });
+    [budgetEl, maxLossEl, maxOrderEl, maxPositionPctEl, cashBufferPctEl, minRewardRiskEl, stopEl, targetEl]
+      .forEach((el) => el.addEventListener("input", updateSize));
+
+    (async () => {
+      try {
+        await loadWatchlist();
+        await loadSnapshot();
+      } catch (error) {
+        tickerEl.replaceChildren(new Option("Watchlist unavailable", ""));
+        snapshotStatusEl.textContent = `BLOCK: Unable to load the Tadawul watchlist (${error.message}).`;
+        snapshotStatusEl.className = "result block";
+        setInvalid("BLOCK: Watchlist unavailable.");
+      }
+    })();
     setInterval(() => {
       if (!document.hidden) loadSnapshot();
     }, REFRESH_INTERVAL_MS);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) loadSnapshot();
+    });
   </script>
 </body>
 </html>

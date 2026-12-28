@@ -122,7 +122,8 @@ An example, the trade in the reel: Tesla, Monday October 19 2026, real data.
 
 ## The tools
 
-All standard-library Python. The data tools read public endpoints and are
+The eleven CLI skill tools use standard-library Python. The separate Tadawul
+snapshot fetcher uses `requests`. The data tools read public endpoints and are
 polite about it.
 
 ```bash
@@ -151,6 +152,30 @@ The tests run offline, on fixtures cut from real data: TSLA's 5-minute bars
 for the 60 days to October 19 2026, the 10:15 AM opening-range scan, Yahoo's
 TSLA headlines that morning, the House Clerk's 2026 index, real PTR text and
 real XBRL facts. They reproduce every number in the example above.
+
+## Tadawul dashboard
+
+The root `index.html` is a separate, manual-only planning dashboard for the
+23 Saudi tickers in `tadawul_watchlist.json`. `fetch_tadawul.py` reads Yahoo
+Finance chart quotes for those `.SR` symbols and writes
+`tadawul_snapshot.json`. GitHub Actions refreshes the snapshot every 15
+minutes during the normal Sunday-Thursday Tadawul session. Scheduled runs can
+be delayed, and Yahoo does not guarantee an exact 15-minute delay; the page
+shows each quote timestamp and blocks sizing when the quote or snapshot is
+older than 45 minutes.
+
+The calculator requires the user to enter a budget, max loss, max order,
+entry, stop and target. It enforces whole shares, a 75% position cap, 10% cash
+buffer, the order cap, a minimum 1:1 reward:risk, and long-only stop/target
+placement. It does not invent fallback prices or exits and does not estimate
+profit or place orders. It excludes trading fees, slippage, Saudi market
+holidays and broker-specific rules, so it is not a replacement for the
+U.S.-market CLI skills or a Saudi broker risk check. Yahoo quotes are
+unofficial and should be confirmed with the broker.
+
+The eleven CLI skills remain U.S.-market tools. Their SEC/House research,
+NYSE calendar and Alpaca order flow have not been ported to Tadawul; the
+dashboard does not connect to those skills or submit orders.
 
 ## Fine print
 
