@@ -2,7 +2,11 @@ name: Update Tadawul Snapshot
 
 on:
   schedule:
-    - cron: '0 7 * * 0,1,2,3,4' # Sun-Thu at 07:00 UTC (10:00 AST)
+    # Runs every 30 minutes from 06:30 to 12:30 UTC on Sunday-Thursday
+    # (Tadawul trading hours are 10:00-15:00 AST / 07:00-12:00 UTC)
+    - cron: '30 6 * * 0,1,2,3,4'
+    - cron: '0,30 7,8,9,10,11 * * 0,1,2,3,4'
+    - cron: '0,30 12 * * 0,1,2,3,4'
   workflow_dispatch:
 
 permissions:
@@ -22,23 +26,23 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install requests
+      - name: Install dependencies
         run: python -m pip install requests
 
-      - name: Sync latest changes
+      - name: Sync latest changes from main
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git pull --rebase origin main
 
-      - name: Fetch Tadawul quotes from Yahoo Finance
+      - name: Fetch delayed Tadawul quotes from Yahoo Finance
         run: python fetch_tadawul.py
 
-      - name: Commit updated JSON snapshot
+      - name: Commit and push tadawul_snapshot.json
         run: |
           git add tadawul_snapshot.json
           if git diff --staged --quiet; then
-            echo "No snapshot changes to commit."
+            echo "No changes to tadawul_snapshot.json."
             exit 0
           fi
           git commit -m "Update Tadawul Yahoo Finance snapshot"
