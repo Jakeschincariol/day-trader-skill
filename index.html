@@ -241,7 +241,31 @@
       profitEl.textContent = rewardPerShare > 0 ? `${estProfit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} SAR` : "—";
       posValueEl.textContent = `${positionValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} SAR`;
     }
-
+const BASELINE_PRICES = {
+  "4020": 13.80,
+  "2223": 104.00,
+  "2190": 35.50,
+  "8200": 24.21,
+  "1834": 3.95,
+  "2080": 62.25,
+  "1831": 3.00,
+  "2320": 48.10,
+  "2300": 40.80,
+  "2040": 19.00,
+  "3004": 6.04,
+  "2150": 35.88,
+  "6016": 6.00,
+  "1301": 15.90,
+  "4162": 50.00,
+  "4030": 35.20,
+  "1833": 79.75,
+  "9541": 5.59,
+  "2370": 25.10,
+  "1304": 33.44,
+  "2110": 187.50,
+  "4009": 21.13,
+  "9522": 32.00,
+};
     function syncSelectedTicker(recalcExits = true) {
       const q = quotesBySymbol[tickerEl.value];
       if (q && typeof q.price === "number" && q.price > 0) {
