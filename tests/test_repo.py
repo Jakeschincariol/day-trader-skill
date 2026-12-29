@@ -39,8 +39,11 @@ class Repo(unittest.TestCase):
         self.assertEqual(found, sorted(SKILLS))
 
     def test_root_matches_the_reel(self):
-        root = sorted(d for d in os.listdir(ROOT) if not d.startswith(".git"))
-        self.assertEqual(root, sorted([".claude-plugin", "LICENSE", "README.md", "tests"] + SKILLS))
+        root = sorted(d for d in os.listdir(ROOT) if d not in (".git", "__pycache__"))
+        expected = set([".claude-plugin", ".github", "LICENSE", "README.md", "fetch_tadawul.py",
+                        "index.html", "tadawul_watchlist.json", "tests"] + SKILLS)
+        self.assertTrue(expected.issubset(set(root)))
+        self.assertLessEqual(set(root), expected | {"tadawul_snapshot.json"})
 
     def test_frontmatter_name_and_description(self):
         for s in SKILLS:

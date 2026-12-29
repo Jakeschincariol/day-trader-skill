@@ -122,7 +122,8 @@ An example, the trade in the reel: Tesla, Monday October 19 2026, real data.
 
 ## The tools
 
-All standard-library Python. The data tools read public endpoints and are
+The eleven CLI skill tools use standard-library Python. The separate Tadawul
+snapshot fetcher uses `requests`. The data tools read public endpoints and are
 polite about it.
 
 ```bash
@@ -151,6 +152,42 @@ The tests run offline, on fixtures cut from real data: TSLA's 5-minute bars
 for the 60 days to October 19 2026, the 10:15 AM opening-range scan, Yahoo's
 TSLA headlines that morning, the House Clerk's 2026 index, real PTR text and
 real XBRL facts. They reproduce every number in the example above.
+
+## Tadawul dashboard
+
+The root `index.html` is a planning dashboard for the 23 Saudi tickers in
+`tadawul_watchlist.json`. `fetch_tadawul.py` reads Yahoo Finance 5-minute bars
+for those `.SR` symbols and writes the delayed quote and any confirmed
+opening-range exit plan to `tadawul_snapshot.json`. GitHub Actions refreshes
+the snapshot every 15 minutes during the normal Sunday-Thursday Tadawul
+session. Scheduled runs can be delayed, and Yahoo does not guarantee an exact
+15-minute delay; the page shows quote times and blocks sizing when data is
+older than 45 minutes.
+
+An exit plan appears only after the first completed 5-minute bar closes above
+the high of the 10:00-10:15 AST opening range. It uses that bar's close as the
+entry, the opening-range midpoint (rounded down to halalas) as the stop, and
+the workflow's default 2R target. It does not substitute the latest quote for
+a missing entry, or invent a plan when bars are missing or no trigger occurs.
+The calculator then requires a budget, max loss and max order; it enforces
+whole shares, a 75% position cap, 10% cash buffer, the order cap, a minimum
+1:1 reward:risk, and long-only stop/target placement. It does not estimate
+profit or place orders. Entry cutoff and flat-by are 14:30 and 14:55 AST,
+respectively, based on the normal 15:00 AST market close.
+
+The trigger close is a signal price, not a broker fill. The page shows the
+planned stop and target for a confirmed signal, but blocks sizing when the
+signal is more than five minutes old; use the actual fill and broker data for
+an existing position.
+
+This is not financial advice or a replacement for a Saudi broker risk check.
+It excludes trading fees, slippage, market holidays and broker-specific rules.
+Yahoo data is unofficial, can lag, and should be confirmed with the broker.
+
+The eleven CLI skills remain U.S.-market tools. Their SEC/House research,
+NYSE calendar and Alpaca order flow have not been ported to Tadawul; the
+dashboard independently applies the same opening-range entry/exit math and
+does not connect to those skills or submit orders.
 
 ## Fine print
 
