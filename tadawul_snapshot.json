@@ -1,5 +1,5 @@
 {
-  "updated_at_utc": "2026-12-29T05:33:56Z",
+  "updated_at_utc": "2026-12-29T05:40:13Z",
   "source": "Yahoo Finance chart endpoint",
   "quote_delay_note": "Yahoo Finance quote delays vary; check each quote timestamp.",
   "quotes": [
@@ -301,7 +301,7 @@
       "change": -0.8,
       "change_percent": -1.0,
       "currency": "SAR",
-      "volume": 31508,
+      "volume": 31506,
       "source": "Yahoo Finance chart",
       "data_delay_note": "Yahoo Finance quote; exact delay is not guaranteed by this endpoint.",
       "exit_plan": {
