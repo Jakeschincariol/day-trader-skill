@@ -1,12 +1,20 @@
 import json
+import math
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
 from pathlib import Path
 
 import requests
 
 CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
+AST = timezone(timedelta(hours=3))
+CENT = Decimal("0.01")
+MARKET_OPEN = (10, 0)
+RANGE_END = (10, 15)
+ENTRY_CUTOFF = (14, 30)
+MARKET_CLOSE = (15, 0)
 ROOT = Path(__file__).resolve().parent
 WATCHLIST_FILE = ROOT / "tadawul_watchlist.json"
 OUTPUT_FILE = ROOT / "tadawul_snapshot.json"
@@ -49,10 +57,128 @@ def _quote_time(timestamp):
     return datetime.fromtimestamp(timestamp, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+def _money(value, rounding=ROUND_HALF_UP):
+    return Decimal(str(value)).quantize(CENT, rounding=rounding)
+
+
+def _plan_error(reason):
+    return {"status": "blocked", "detail": reason}
+
+
+def calculate_exit_plan(chart_result, now=None):
+    """Apply trader-entry/exit ORB rules to today's closed Tadawul 5-minute bars."""
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    now_ast = now.astimezone(AST)
+    local_day = now_ast.date()
+    if local_day.weekday() not in (6, 0, 1, 2, 3):
+        return {"status": "market_closed", "detail": "Tadawul is normally closed Friday and Saturday."}
+
+    timestamps = chart_result.get("timestamp")
+    quote_groups = (chart_result.get("indicators") or {}).get("quote")
+    if not isinstance(timestamps, list) or not quote_groups or not isinstance(quote_groups[0], dict):
+        return {"status": "unavailable", "detail": "Yahoo returned no 5-minute intraday bars."}
+    series = quote_groups[0]
+    highs, lows, closes = series.get("high"), series.get("low"), series.get("close")
+    if not all(isinstance(values, list) for values in (highs, lows, closes)):
+        return {"status": "unavailable", "detail": "Yahoo intraday bars are missing high, low, or close data."}
+
+    bars = []
+    for index, timestamp in enumerate(timestamps):
+        if index >= len(highs) or index >= len(lows) or index >= len(closes):
+            continue
+        if isinstance(timestamp, bool) or not isinstance(timestamp, (int, float)):
+            continue
+        values = (highs[index], lows[index], closes[index])
+        if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
+               for value in values):
+            continue
+        start = datetime.fromtimestamp(timestamp, timezone.utc).astimezone(AST)
+        end = start + timedelta(minutes=5)
+        if start.date() == local_day and start.weekday() in (6, 0, 1, 2, 3) and end <= now_ast:
+            bars.append({"start": start, "end": end, "high": values[0], "low": values[1], "close": values[2]})
+
+    if now_ast.hour < MARKET_OPEN[0] or (now_ast.hour == MARKET_OPEN[0] and now_ast.minute < MARKET_OPEN[1]):
+        return {"status": "waiting", "detail": "Waiting for the Tadawul session to open at 10:00 AST."}
+    session_closed = now_ast.hour > MARKET_CLOSE[0] or (
+        now_ast.hour == MARKET_CLOSE[0] and now_ast.minute >= MARKET_CLOSE[1])
+    if session_closed:
+        if not bars:
+            return {"status": "unavailable", "detail": "No closed 5-minute bars were available for today's session."}
+    if len(bars) < 3:
+        if session_closed:
+            return {"status": "unavailable", "detail": "Today's opening-range bars are incomplete."}
+        return {"status": "waiting", "detail": "Waiting for the three completed opening-range bars (10:00-10:15 AST)."}
+
+    opening_bars = {
+        (bar["start"].hour, bar["start"].minute): bar
+        for bar in bars if (bar["start"].hour, bar["start"].minute) in ((10, 0), (10, 5), (10, 10))
+    }
+    if len(opening_bars) != 3:
+        return {"status": "unavailable", "detail": "Yahoo data is missing one or more opening-range bars."}
+
+    opening_high = _money(max(bar["high"] for bar in opening_bars.values()))
+    opening_low = _money(min(bar["low"] for bar in opening_bars.values()))
+    if opening_high <= opening_low:
+        return {"status": "unavailable", "detail": "Yahoo opening-range prices are invalid."}
+
+    later_bars = [
+        bar for bar in bars
+        if bar["start"].date() == local_day
+        and (bar["start"].hour, bar["start"].minute) >= RANGE_END
+        and (bar["end"].hour, bar["end"].minute) <= ENTRY_CUTOFF
+    ]
+    trigger = next((bar for bar in sorted(later_bars, key=lambda item: item["start"])
+                    if _money(bar["close"]) > opening_high), None)
+    if trigger is None:
+        if (now_ast.hour, now_ast.minute) > ENTRY_CUTOFF:
+            return {
+                "status": "expired",
+                "detail": "No completed 5-minute bar closed above the opening-range high before 14:30 AST.",
+                "opening_range": {"high": float(opening_high), "low": float(opening_low)},
+            }
+        return {
+            "status": "waiting",
+            "detail": "Waiting for a completed 5-minute close above the opening-range high.",
+            "opening_range": {"high": float(opening_high), "low": float(opening_low)},
+        }
+
+    entry = _money(trigger["close"])
+    stop = _money((opening_high + opening_low) / 2, ROUND_FLOOR)
+    if stop >= entry:
+        return _plan_error("Opening-range midpoint is at or above the triggered entry; no valid long exit plan.")
+    risk = entry - stop
+    if risk < entry * Decimal("0.0005"):
+        return _plan_error("Opening-range midpoint stop is less than 0.05% below entry; no valid exit plan.")
+    target = _money(entry + 2 * risk)
+    reward_risk = _money((target - entry) / risk)
+    signal_age = now_ast - trigger["end"]
+    return {
+        "status": "triggered",
+        "detail": "Confirmed opening-range breakout; stop uses OR midpoint and target uses 2R.",
+        "entry": float(entry),
+        "entry_time_ast": trigger["end"].strftime("%H:%M"),
+        "entry_time_utc": trigger["end"].astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "entry_bar_start_ast": trigger["start"].strftime("%H:%M"),
+        "signal_age_minutes": max(0, int(math.ceil(signal_age.total_seconds() / 60))),
+        "late_trigger": signal_age > timedelta(minutes=5),
+        "opening_range": {"high": float(opening_high), "low": float(opening_low), "minutes": 15},
+        "stop": float(stop),
+        "stop_rule": "or_mid",
+        "target": float(target),
+        "target_r": 2.0,
+        "risk_per_share": float(risk),
+        "reward_risk": float(reward_risk),
+        "flat_by_ast": "14:55",
+        "source": "Yahoo Finance 5-minute bars",
+    }
+
+
 def fetch_yahoo_quote(yahoo_symbol, code, name, get=requests.get):
     response = get(
         CHART_URL.format(symbol=yahoo_symbol),
-        params={"range": "5d", "interval": "1d"},
+        params={"range": "1d", "interval": "5m"},
         headers=HEADERS,
         timeout=20,
     )
@@ -95,6 +221,7 @@ def fetch_yahoo_quote(yahoo_symbol, code, name, get=requests.get):
         "volume": meta.get("regularMarketVolume"),
         "source": "Yahoo Finance chart",
         "data_delay_note": "Yahoo Finance quote; exact delay is not guaranteed by this endpoint.",
+        "exit_plan": calculate_exit_plan(results[0]),
     }
 
 

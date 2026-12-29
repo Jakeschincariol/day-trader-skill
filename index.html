@@ -105,7 +105,7 @@
       <h1>Tadawul Day-Trader Planning Dashboard</h1>
       <span class="pill">YAHOO FINANCE · DELAY NOT GUARANTEED</span>
     </div>
-    <p class="subtitle">Saudi Exchange watchlist, delayed quote display, and manual long-position sizing in SAR.</p>
+    <p class="subtitle">Saudi Exchange watchlist, delayed quotes, and workflow-based long exit planning in SAR.</p>
 
     <div class="grid">
       <section class="card" aria-labelledby="sizerTitle">
@@ -147,16 +147,16 @@
         </div>
         <div class="form-row">
           <div>
-            <label for="entryPrice">Planned entry (SAR, Yahoo quote)</label>
-            <input id="entryPrice" type="number" min="0.01" step="0.01" inputmode="decimal" />
+            <label for="entryPrice">Signal entry (bar close, not your fill)</label>
+            <input id="entryPrice" type="number" step="0.01" readonly />
           </div>
           <div>
-            <label for="stopPrice">Stop loss (SAR, set manually)</label>
-            <input id="stopPrice" type="number" min="0.01" step="0.01" inputmode="decimal" />
+            <label for="stopPrice">Stop (opening-range midpoint)</label>
+            <input id="stopPrice" type="number" step="0.01" readonly />
           </div>
           <div>
-            <label for="targetPrice">Target (SAR, set manually)</label>
-            <input id="targetPrice" type="number" min="0.01" step="0.01" inputmode="decimal" />
+            <label for="targetPrice">Target (2R)</label>
+            <input id="targetPrice" type="number" step="0.01" readonly />
           </div>
         </div>
 
@@ -177,6 +177,10 @@
           Waiting for the Yahoo quote snapshot.
         </div>
         <div id="quoteStatus" class="meta">No quote selected.</div>
+        <div id="exitPlanStatus" class="result" role="status" aria-live="polite">
+          Waiting for the Yahoo 5-minute bars.
+        </div>
+        <div id="exitPlanDetail" class="meta">No exit plan selected.</div>
         <div id="snapshotUpdated" class="meta">Snapshot updated: —</div>
         <div id="checkStatus" class="meta">Checking for updates every 60 seconds.</div>
         <p class="note">
@@ -185,9 +189,11 @@
           Missing or stale quotes are not replaced with sample prices.
         </p>
         <p class="note">
-          This is a manual, long-only planning calculator. It does not recommend a trade or place
-          orders. Stops are plans, not guaranteed fills. Position sizing excludes fees, slippage,
-          market holidays, and any broker-specific restrictions.
+          Exit plans use the first 15 minutes' range, the first completed 5-minute close above its
+          high, a stop at the range midpoint, and a 2R target. The Tadawul session is normally
+          Sunday-Thursday, 10:00-15:00 AST; new entries stop at 14:30 AST. This is informational,
+          long-only planning, not a recommendation or order. Stops are not guaranteed fills.
+          Sizing excludes fees, slippage, holidays, and broker restrictions.
         </p>
       </section>
     </div>
@@ -210,6 +216,8 @@
     const outputEl = document.getElementById("calcOutput");
     const snapshotStatusEl = document.getElementById("snapshotStatus");
     const quoteStatusEl = document.getElementById("quoteStatus");
+    const exitPlanStatusEl = document.getElementById("exitPlanStatus");
+    const exitPlanDetailEl = document.getElementById("exitPlanDetail");
     const snapshotUpdatedEl = document.getElementById("snapshotUpdated");
     const checkStatusEl = document.getElementById("checkStatus");
     const sharesEl = document.getElementById("sharesValue");
@@ -219,7 +227,6 @@
 
     let quotesBySymbol = {};
     let quoteTimestamps = {};
-    let entryWasEdited = false;
     let selectedQuoteIsUsable = false;
 
     function numberFrom(el) {
@@ -242,6 +249,16 @@
       }).format(date) + " AST";
     }
 
+    function signalAgeMinutes(plan) {
+      const timestamp = Date.parse(plan.entry_time_utc || "");
+      if (!Number.isFinite(timestamp)) return Number(plan.signal_age_minutes) || 0;
+      return Math.max(0, Math.ceil((Date.now() - timestamp) / 60000));
+    }
+
+    function isLateSignal(plan) {
+      return Boolean(plan.late_trigger) || signalAgeMinutes(plan) > 5;
+    }
+
     function setInvalid(message) {
       outputEl.textContent = message;
       outputEl.className = "result block";
@@ -252,9 +269,11 @@
     }
 
     function updateSize() {
-      const entry = numberFrom(entryEl);
-      const stop = numberFrom(stopEl);
-      const target = numberFrom(targetEl);
+      const selected = quotesBySymbol[tickerEl.value];
+      const plan = selected && selected.exit_plan;
+      const entry = plan && plan.entry;
+      const stop = plan && plan.stop;
+      const target = plan && plan.target;
       const budget = numberFrom(budgetEl);
       const maxLoss = numberFrom(maxLossEl);
       const maxOrder = numberFrom(maxOrderEl);
@@ -263,8 +282,15 @@
       const minRR = numberFrom(minRewardRiskEl);
 
       if (!selectedQuoteIsUsable) return setInvalid("BLOCK: A fresh Yahoo quote is required; no fallback price is used.");
-      if ([entry, stop, target, budget, maxLoss, maxOrder, positionPct, cashPct, minRR].some((v) => v <= 0)) {
-        return setInvalid("BLOCK: Enter a valid budget, risk limit, order cap, entry, stop, and target.");
+      if (!plan || plan.status !== "triggered") {
+        return setInvalid(`BLOCK: No confirmed entry/exit plan. ${plan ? plan.detail : "Intraday plan unavailable."}`);
+      }
+      if (isLateSignal(plan)) {
+        return setInvalid(`BLOCK: Signal is ${signalAgeMinutes(plan)} minutes old. Exit levels use the signal close, not your actual fill.`);
+      }
+      if ([entry, stop, target, budget, maxLoss, maxOrder, positionPct, cashPct, minRR]
+        .some((v) => !Number.isFinite(v) || v <= 0)) {
+        return setInvalid("BLOCK: Enter valid account limits; entry, stop, and target require a confirmed workflow trigger.");
       }
       if (positionPct > 100 || cashPct >= 100) {
         return setInvalid("BLOCK: Position cap must be at most 100% and cash buffer must be below 100%.");
@@ -304,19 +330,40 @@
       return { usable: age >= 0 && age <= MAX_DATA_AGE_MS, quote: q, timestamp: quoteTime };
     }
 
-    function refreshSelectedQuote(resetManualFields) {
+    function refreshSelectedQuote() {
       const selected = selectedQuote();
       selectedQuoteIsUsable = selected.usable;
       quoteStatusEl.textContent = selected.quote
         ? `Yahoo quote: ${selected.quote.currency === "SAR" ? sar(selected.quote.price) : "invalid currency"} · ${selected.quote.error || "quote time"} ${formatTimestamp(selected.timestamp)} · ${selected.usable ? "fresh" : "stale or invalid"}`
         : "No Yahoo quote available for this ticker.";
 
-      if (resetManualFields) {
-        entryWasEdited = false;
+      const plan = selected.quote && selected.quote.exit_plan;
+      if (!selected.usable) {
+        entryEl.value = "";
         stopEl.value = "";
         targetEl.value = "";
+        exitPlanStatusEl.textContent = "BLOCK: A fresh quote snapshot is required before using an exit plan.";
+        exitPlanStatusEl.className = "result block";
+        exitPlanDetailEl.textContent = "No current plan is available.";
+      } else if (plan && plan.status === "triggered") {
+        const late = isLateSignal(plan);
+        const age = signalAgeMinutes(plan);
+        entryEl.value = Number(plan.entry).toFixed(2);
+        stopEl.value = Number(plan.stop).toFixed(2);
+        targetEl.value = Number(plan.target).toFixed(2);
+        exitPlanStatusEl.textContent = `${late ? "LATE SIGNAL" : "TRIGGERED"}: signal close ${sar(plan.entry)} · stop ${sar(plan.stop)} · 2R target ${sar(plan.target)}.`;
+        exitPlanStatusEl.className = late ? "result block" : "result pass";
+        exitPlanDetailEl.textContent = `Opening range ${sar(plan.opening_range.low)}-${sar(plan.opening_range.high)} · bar closed ${plan.entry_time_ast} AST · signal age ${age} min · exits are based on the bar close, not your broker fill · stop at range midpoint · ${plan.reward_risk}:1 reward:risk · flat by ${plan.flat_by_ast} AST.`;
+      } else {
+        entryEl.value = "";
+        stopEl.value = "";
+        targetEl.value = "";
+        exitPlanStatusEl.textContent = plan ? `NO PLAN: ${plan.detail}` : "NO PLAN: Yahoo did not provide an exit-plan result.";
+        exitPlanStatusEl.className = "result block";
+        exitPlanDetailEl.textContent = plan && plan.opening_range
+          ? `Opening range ${sar(plan.opening_range.low)}-${sar(plan.opening_range.high)}. A plan appears only after a completed close above its high.`
+          : "A valid plan requires complete 5-minute opening-range data and a confirmed breakout.";
       }
-      if (!entryWasEdited) entryEl.value = selected.usable ? selected.quote.price.toFixed(2) : "";
       updateSize();
     }
 
@@ -377,12 +424,8 @@
       checkStatusEl.textContent = `Last checked ${formatTimestamp(checkedAt.toISOString())} · checks every 60 seconds`;
     }
 
-    tickerEl.addEventListener("change", () => refreshSelectedQuote(true));
-    entryEl.addEventListener("input", () => {
-      entryWasEdited = true;
-      updateSize();
-    });
-    [budgetEl, maxLossEl, maxOrderEl, maxPositionPctEl, cashBufferPctEl, minRewardRiskEl, stopEl, targetEl]
+    tickerEl.addEventListener("change", refreshSelectedQuote);
+    [budgetEl, maxLossEl, maxOrderEl, maxPositionPctEl, cashBufferPctEl, minRewardRiskEl]
       .forEach((el) => el.addEventListener("input", updateSize));
 
     (async () => {
